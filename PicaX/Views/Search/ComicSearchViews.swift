@@ -153,7 +153,33 @@ struct ComicSearchPage: View {
         _viewModel = StateObject(wrappedValue: ComicSearchViewModel(service: service))
     }
 
+    @ViewBuilder
     var body: some View {
+        #if os(iOS)
+        if #available(iOS 17.1, *) {
+            searchableContent
+                .toolbar { searchToolbar }
+                .searchPresentationToolbarBehavior(.avoidHidingContent)
+        } else {
+            searchableContent.safeAreaInset(edge: .top, spacing: 0) {
+                HStack {
+                    platformMenu
+                    Spacer()
+                    filterButton
+                        .labelStyle(.iconOnly)
+                    toolsMenu
+                }
+                .controlSize(.large)
+                .padding(.horizontal)
+                .background(.bar)
+            }
+        }
+        #else
+        searchableContent.toolbar { searchToolbar }
+        #endif
+    }
+
+    private var searchableContent: some View {
         Group {
             switch viewModel.state {
             case .idle:
@@ -235,62 +261,6 @@ struct ComicSearchPage: View {
             guard viewModel.hasSearched else { return }
             startSearch(force: true)
         }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                ComicSearchTargetMenu(
-                    selectedTarget: selectedSearchTarget,
-                    aggregatePlatforms: aggregatePlatforms,
-                    onSelectTarget: { selectedSearchTarget = $0 },
-                    onToggleAggregatePlatform: toggleAggregatePlatform
-                )
-                .equatable()
-            }
-            ToolbarItem(placement: .picaxTopBarTrailing) {
-                Button {
-                    showsAdvancedOptions = true
-                } label: {
-                    Label(
-                        "筛选",
-                        systemImage: isSearchOptionsCustomized
-                            ? "line.3.horizontal.decrease.circle.fill"
-                            : "line.3.horizontal.decrease.circle"
-                    )
-                }
-                .accessibilityLabel("高级筛选")
-                .accessibilityValue(isSearchOptionsCustomized ? "已设置" : "默认")
-            }
-            ToolbarItem(placement: .picaxTopBarTrailing) {
-                Menu {
-                    if case .loaded(let comics) = viewModel.state {
-                        Text("已获取 \(comics.count) 项结果")
-                    }
-                    Button {
-                        startSearch(force: true)
-                    } label: {
-                        Label("重新搜索", systemImage: "arrow.clockwise")
-                    }
-                    .disabled(viewModel.trimmedKeyword(query).isEmpty || viewModel.isSearching)
-
-                    Divider()
-
-                    Button("常用搜索", systemImage: "star") { showsSavedSearches = true }
-                    Button("多源版本", systemImage: "square.stack") { showsVersions = true }
-                    Button("组合预览与进度", systemImage: "list.bullet.rectangle") { showsSearchProgress = true }
-                    NavigationLink {
-                        SearchSettingsView()
-                    } label: {
-                        Label("搜索设置", systemImage: "gearshape")
-                    }
-                } label: {
-                    if viewModel.isSearching || viewModel.isLoadingMore {
-                        ProgressView()
-                    } else {
-                        Image(systemName: "ellipsis.circle")
-                    }
-                }
-                .accessibilityLabel("搜索工具")
-            }
-        }
         .sheet(isPresented: $showsVersions) {
             PicaxNavigationContainer {
                 if case .loaded(let comics) = viewModel.state {
@@ -359,6 +329,70 @@ struct ComicSearchPage: View {
             loadMoreTask?.cancel()
             viewModel.cancelCurrentSearch()
         }
+    }
+
+    @ToolbarContentBuilder
+    private var searchToolbar: some ToolbarContent {
+        ToolbarItem(placement: .principal) { platformMenu }
+        ToolbarItem(placement: .picaxTopBarTrailing) { filterButton }
+        ToolbarItem(placement: .picaxTopBarTrailing) { toolsMenu }
+    }
+
+    private var platformMenu: some View {
+        ComicSearchTargetMenu(
+            selectedTarget: selectedSearchTarget,
+            aggregatePlatforms: aggregatePlatforms,
+            onSelectTarget: { selectedSearchTarget = $0 },
+            onToggleAggregatePlatform: toggleAggregatePlatform
+        )
+        .equatable()
+    }
+
+    private var filterButton: some View {
+        Button {
+            showsAdvancedOptions = true
+        } label: {
+            Label(
+                "筛选",
+                systemImage: isSearchOptionsCustomized
+                    ? "line.3.horizontal.decrease.circle.fill"
+                    : "line.3.horizontal.decrease.circle"
+            )
+        }
+        .accessibilityLabel("高级筛选")
+        .accessibilityValue(isSearchOptionsCustomized ? "已设置" : "默认")
+    }
+
+    private var toolsMenu: some View {
+        Menu {
+            if case .loaded(let comics) = viewModel.state {
+                Text("已获取 \(comics.count) 项结果")
+            }
+            Button {
+                startSearch(force: true)
+            } label: {
+                Label("重新搜索", systemImage: "arrow.clockwise")
+            }
+            .disabled(viewModel.trimmedKeyword(query).isEmpty || viewModel.isSearching)
+
+            Divider()
+
+            Button("常用搜索", systemImage: "star") { showsSavedSearches = true }
+            Button("多源版本", systemImage: "square.stack") { showsVersions = true }
+            Button("组合预览与进度", systemImage: "list.bullet.rectangle") { showsSearchProgress = true }
+            NavigationLink {
+                SearchSettingsView()
+            } label: {
+                Label("搜索设置", systemImage: "gearshape")
+            }
+        } label: {
+            if viewModel.isSearching || viewModel.isLoadingMore {
+                ProgressView()
+            } else {
+                Image(systemName: "ellipsis.circle")
+            }
+        }
+        .accessibilityLabel("搜索工具")
     }
 
     private func search(
