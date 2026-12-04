@@ -81,6 +81,7 @@ struct ReaderOptionsMenu: View {
     let onToggleBurnAfterReading: () -> Void
     let onOpenDetail: () -> Void
     let onSelectProgress: () -> Void
+    let onOpenQuickSettings: () -> Void
 
     var body: some View {
         Menu {
@@ -162,6 +163,10 @@ struct ReaderOptionsMenu: View {
                         Label("自动连续下一本书", systemImage: "books.vertical.fill")
                     }
                     .disabled(!wholeBookContinuousReading || readingMode == .pageCurl || (multiBookContinuousReading && readingMode == .topToBottomContinuous))
+                }
+
+                Button(action: onOpenQuickSettings) {
+                    Label("快捷阅读设置", systemImage: "gearshape")
                 }
 
                 Button(action: onOpenDetail) {

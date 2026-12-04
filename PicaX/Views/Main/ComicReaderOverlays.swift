@@ -26,6 +26,11 @@ nonisolated enum ReaderSettingsKey {
     static let imageRetryCount = "settings.reader.imageRetryCount"
     static let imageRetryInterval = "settings.reader.imageRetryInterval"
     static let reducesImageBrightnessInDarkMode = "settings.reader.reducesImageBrightnessInDarkMode"
+    static let darkModeImageDimmingStrength = "settings.reader.darkModeImageDimmingStrength"
+    static let backgroundTheme = "settings.reader.backgroundTheme"
+    static let keepsScreenAwake = "settings.reader.keepsScreenAwake"
+    static let autoHidesUIOnScroll = "settings.reader.autoHidesUIOnScroll"
+    static let showsInlineHUDScrubber = "settings.reader.showsInlineHUDScrubber"
     static let hidesStatusBar = "settings.reader.hidesStatusBar"
     static let uiToggleMode = "settings.reader.uiToggleMode"
     static let tapPagingEnabled = "settings.reader.tapPagingEnabled"
@@ -61,6 +66,41 @@ nonisolated enum ReaderSettingsKey {
     static let autoBurnAfterReadingSingle = "settings.reader.autoBurnAfterReadingSingle"
     static let autoBurnAfterReadingList = "settings.reader.autoBurnAfterReadingList"
     static let visibilityDefaultsVersion = "settings.reader.visibilityDefaultsVersion"
+}
+
+enum ReaderBackgroundTheme: String, CaseIterable, Identifiable {
+    case black
+    case darkGray
+    case warmDark
+    case system
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .black:
+            "纯黑"
+        case .darkGray:
+            "深灰"
+        case .warmDark:
+            "暖暗"
+        case .system:
+            "系统"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .black:
+            .black
+        case .darkGray:
+            Color(red: 0.11, green: 0.11, blue: 0.12)
+        case .warmDark:
+            Color(red: 0.13, green: 0.11, blue: 0.09)
+        case .system:
+            AppColor.groupedBackground
+        }
+    }
 }
 
 enum ReaderProgressStyle: String, CaseIterable, Identifiable {
@@ -283,30 +323,28 @@ struct ReaderProgressOverlay: View {
         HStack(spacing: showsPageLabel ? 7 : 0) {
             ZStack {
                 Circle()
-                    .stroke(.black.opacity(0.12), lineWidth: 3)
+                    .stroke(.white.opacity(0.18), lineWidth: 3)
                 Circle()
                     .trim(from: 0, to: CGFloat(normalizedProgress))
                     .stroke(
-                        AngularGradient(
-                            colors: [.black.opacity(0.58), .black.opacity(0.82), .black.opacity(0.66)],
-                            center: .center,
-                            startAngle: .degrees(-90),
-                            endAngle: .degrees(270)
-                        ),
+                        .white.opacity(0.86),
                         style: StrokeStyle(lineWidth: 3, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
                 Text(percentText)
-                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                    .font(.caption2.weight(.semibold))
                     .monospacedDigit()
-                    .foregroundStyle(.black.opacity(0.82))
+                    .minimumScaleFactor(0.55)
+                    .lineLimit(1)
+                    .padding(.horizontal, 2)
+                    .foregroundStyle(.white.opacity(0.9))
             }
             .frame(width: 34, height: 34)
 
             if showsPageLabel {
                 Text(title)
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(.black.opacity(0.72))
+                    .foregroundStyle(.white.opacity(0.86))
                     .lineLimit(1)
                     .minimumScaleFactor(0.78)
             }
@@ -315,42 +353,42 @@ struct ReaderProgressOverlay: View {
         .padding(.trailing, showsPageLabel ? 10 : 6)
         .padding(.vertical, 5)
         .frame(minWidth: showsPageLabel ? 112 : 44, alignment: .leading)
-        .readerLightCapsuleSurface(opacity: backgroundOpacity, usesLiquidGlass: usesGlassBackground)
+        .statusBackground(opacity: backgroundOpacity, usesLiquidGlass: usesGlassBackground)
     }
 
     private var capsuleBody: some View {
         HStack(spacing: 8) {
             Image(systemName: "book")
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(.black.opacity(0.78))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.84))
 
             if showsPageLabel {
                 Text(title)
-                    .font(.callout.weight(.bold))
+                    .font(.caption.weight(.bold))
                     .monospacedDigit()
-                    .foregroundStyle(.black.opacity(0.86))
+                    .foregroundStyle(.white.opacity(0.92))
                     .lineLimit(1)
                     .minimumScaleFactor(0.78)
             } else {
                 Text(percentText)
-                    .font(.callout.weight(.bold))
+                    .font(.caption.weight(.bold))
                     .monospacedDigit()
-                    .foregroundStyle(.black.opacity(0.86))
+                    .foregroundStyle(.white.opacity(0.92))
             }
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 9)
-        .frame(minWidth: showsPageLabel ? 148 : 82, alignment: .leading)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(minWidth: showsPageLabel ? 140 : 78, alignment: .leading)
         .background(alignment: .leading) {
             GeometryReader { proxy in
                 Capsule()
-                    .fill(.black.opacity(0.07))
+                    .fill(.white.opacity(0.14))
                     .frame(width: max(proxy.size.width * CGFloat(normalizedProgress), 8))
             }
             .clipShape(Capsule())
             .allowsHitTesting(false)
         }
-        .readerLightCapsuleSurface(opacity: backgroundOpacity, usesLiquidGlass: usesGlassBackground)
+        .statusBackground(opacity: backgroundOpacity, usesLiquidGlass: usesGlassBackground)
     }
 
     private var normalizedProgress: Double {

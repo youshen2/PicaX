@@ -69,6 +69,10 @@ struct ComicReaderPage: View {
     @AppStorage(ReaderSettingsKey.usesSystemStatusGlassBackground) private var usesSystemStatusGlassBackground = false
     @AppStorage(ReaderSettingsKey.showsReadingListBookToast) private var showsReadingListBookToast = true
     @AppStorage(ReaderSettingsKey.readingListAutoAdvancesAtBoundary) private var readingListAutoAdvancesAtBoundary = true
+    @AppStorage(ReaderSettingsKey.backgroundTheme) private var backgroundThemeRawValue = ReaderBackgroundTheme.black.rawValue
+    @AppStorage(ReaderSettingsKey.keepsScreenAwake) private var keepsScreenAwake = false
+    @AppStorage(ReaderSettingsKey.autoHidesUIOnScroll) private var autoHidesUIOnScroll = true
+    @AppStorage(ReaderSettingsKey.showsInlineHUDScrubber) private var showsInlineHUDScrubber = true
 
     private var detail: ComicDetailInfo { viewModel.detail }
     let initialChapterIndex: Int
@@ -109,6 +113,8 @@ struct ComicReaderPage: View {
     @State private var progressJumpRequest: ReaderProgressJumpRequest?
     @State private var detailRequest: ComicListDetailRequest?
     @State private var showsBurnAfterReadingConfirmation = false
+    @State private var showsQuickSettings = false
+    @State private var keepAwakeToken = UUID()
     @State private var readingDurationSessionStart: Date?
     @State private var didShowInitialToast = false
     @Namespace private var navigationTransitionNamespace
@@ -176,6 +182,9 @@ struct ComicReaderPage: View {
             .onChange(of: chapterEndPageThreshold) { _ in
                 handlePreloadThresholdChange()
             }
+            .onChange(of: keepsScreenAwake) { isAwake in
+                syncKeepScreenAwake(isAwake)
+            }
     }
 
     private var readerPresentationContent: some View {
@@ -219,6 +228,10 @@ struct ComicReaderPage: View {
                 }
                 .picaxPresentationDetents([.height(280), .medium])
             }
+            .sheet(isPresented: $showsQuickSettings) {
+                ReaderQuickSettingsSheet()
+                    .picaxPresentationDetents([.medium, .large])
+            }
             .alert("开启“阅后即焚”？", isPresented: $showsBurnAfterReadingConfirmation) {
                 Button("开启", role: .destructive) {
                     deletesLocalDownloadOnExit?.wrappedValue = true
@@ -256,7 +269,11 @@ struct ComicReaderPage: View {
                         onToggleAutoPaging: toggleAutoPaging,
                         onToggleBurnAfterReading: toggleBurnAfterReading,
                         onOpenDetail: openDetail,
-                        onSelectProgress: selectProgressFromMenu
+                        onSelectProgress: selectProgressFromMenu,
+                        onOpenQuickSettings: {
+                            AppHaptics.lightImpact()
+                            showsQuickSettings = true
+                        }
                     )
                     .picaxComicDetailTransitionSource(
                         id: ComicDetailTransitionID(detail.item),
@@ -282,10 +299,23 @@ struct ComicReaderPage: View {
             ))
     }
 
+    private var readerBackgroundColor: Color {
+        (ReaderBackgroundTheme(rawValue: backgroundThemeRawValue) ?? .black).color
+    }
+
+    private var showsInlineScrubber: Bool {
+        showsReaderUI
+            && showsInlineHUDScrubber
+            && viewModel.currentChapterPageCount > 1
+            && !isChapterSheetPresented
+            && !showsQuickSettings
+            && !showsPageBookmarks
+    }
+
     private var readerDecoratedContent: some View {
         readerStateContent
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black.ignoresSafeArea())
+        .background(readerBackgroundColor.ignoresSafeArea())
         .picaxSensitiveImageContent(containsChapterImages)
         .navigationTitle(viewModel.navigationTitle)
         .picaxNavigationBarTitleDisplayModeInline()
@@ -300,12 +330,63 @@ struct ComicReaderPage: View {
                 }
             )
         }
+        .overlay(alignment: .bottom) {
+            if showsInlineScrubber {
+                ReaderInlineScrubberBar(
+                    chapterTitle: viewModel.navigationTitle,
+                    currentPageIndex: viewModel.currentPageIndex,
+                    pageCount: viewModel.currentChapterPageCount,
+                    canLoadPreviousChapter: viewModel.canLoadPreviousChapter,
+                    canLoadNextChapter: viewModel.canLoadNextChapter,
+                    onJumpToPage: { pageIndex in
+                        requestProgressJump(to: pageIndex, chapterIndex: viewModel.currentChapterIndex)
+                    },
+                    onLoadPreviousChapter: requestPreviousChapter,
+                    onLoadNextChapter: requestNextChapter
+                )
+                .padding(.bottom, 16)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
         .overlay {
             ReaderChromeOverlayLayer(
                 configuration: chromeOverlayConfiguration,
                 onChapterEndAction: performChapterEndAction
             )
         }
+        .modifier(ReaderKeyboardShortcutsModifier(
+            isEnabled: !isChapterSheetPresented && !showsQuickSettings && !showsPageBookmarks && detailRequest == nil,
+            readingMode: readerReadingMode,
+            onToggleUI: toggleReaderUI,
+            onToggleAutoPaging: toggleAutoPaging,
+            onPreviousPage: {
+                let target = max(viewModel.currentPageIndex - 1, 0)
+                if target != viewModel.currentPageIndex {
+                    requestProgressJump(to: target, chapterIndex: viewModel.currentChapterIndex)
+                } else if viewModel.canLoadPreviousChapter {
+                    requestPreviousChapter()
+                }
+            },
+            onNextPage: {
+                let maxPage = max(viewModel.currentChapterPageCount - 1, 0)
+                let target = min(viewModel.currentPageIndex + 1, maxPage)
+                if target != viewModel.currentPageIndex {
+                    requestProgressJump(to: target, chapterIndex: viewModel.currentChapterIndex)
+                } else if viewModel.canLoadNextChapter {
+                    requestNextChapter()
+                }
+            },
+            onPreviousChapter: {
+                if viewModel.canLoadPreviousChapter {
+                    requestPreviousChapter()
+                }
+            },
+            onNextChapter: {
+                if viewModel.canLoadNextChapter {
+                    requestNextChapter()
+                }
+            }
+        ))
         .animation(.easeInOut(duration: 0.18), value: showsSystemStatus)
         .animation(readerChromeAnimation, value: showsReaderUI)
         .animation(.easeInOut(duration: 0.16), value: readerToastMessage)
@@ -340,6 +421,7 @@ struct ComicReaderPage: View {
     }
 
     private func startReader() async {
+        syncKeepScreenAwake(keepsScreenAwake)
         if recordsReadingHistory {
             followUpdates.markAsRead(item: detail.item)
         }
@@ -349,6 +431,7 @@ struct ComicReaderPage: View {
     }
 
     private func handleReaderDisappear() {
+        ReaderIdleTimerKeeper.release(token: keepAwakeToken)
         viewModel.cancelAllPreloads()
         flushPendingHistoryRecord()
         flushReadingDurationSession()
@@ -642,13 +725,23 @@ struct ComicReaderPage: View {
         _ = moveReadingList(.next, completedCurrentBook: hasFinishedCurrentBook)
     }
 
+    private func syncKeepScreenAwake(_ isAwake: Bool) {
+        if isAwake {
+            ReaderIdleTimerKeeper.acquire(token: keepAwakeToken)
+        } else {
+            ReaderIdleTimerKeeper.release(token: keepAwakeToken)
+        }
+    }
+
     private func requestPreviousChapter() {
+        AppHaptics.lightImpact()
         Task {
             await loadPreviousChapter()
         }
     }
 
     private func requestNextChapter() {
+        AppHaptics.lightImpact()
         Task {
             await loadNextChapter()
         }
@@ -927,6 +1020,11 @@ struct ComicReaderPage: View {
                     .padding(.vertical, 10)
                     .readerContinuousScrollBridge(continuousScrollBridge) { metrics in
                         continuousScrollTracker.updateMetrics(metrics)
+                        if autoHidesUIOnScroll, showsReaderUI, metrics.isUserInteracting, metrics.offsetY > 24 {
+                            withAnimation(readerChromeAnimation) {
+                                setReaderUIHidden(true)
+                            }
+                        }
                     }
                 }
                 .coordinateSpace(name: continuousReaderCoordinateSpace)
@@ -2290,11 +2388,11 @@ struct ComicReaderPage: View {
     }
 
     private var isAutoPaging: Bool {
-        !showsPageBookmarks && (autoPagingState?.wrappedValue ?? locallyAutoPaging)
+        !showsPageBookmarks && !showsQuickSettings && (autoPagingState?.wrappedValue ?? locallyAutoPaging)
     }
 
     private var showsProgressOverlay: Bool {
-        showsReaderUI || !progressFollowsUIVisibility
+        !showsInlineScrubber && (showsReaderUI || !progressFollowsUIVisibility)
     }
 
     private var showsSystemStatusOverlay: Bool {
@@ -2316,6 +2414,7 @@ struct ComicReaderPage: View {
     }
 
     private func toggleAutoPaging() {
+        AppHaptics.selection()
         if isAutoPaging {
             stopAutoPaging(toast: "已关闭自动翻页")
             return

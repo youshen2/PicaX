@@ -254,16 +254,24 @@ enum ReaderZoomTapSuppressor {
 }
 
 extension View {
-    @ViewBuilder
     func readerImageBrightnessReduction(_ isEnabled: Bool) -> some View {
+        modifier(ReaderImageDimmingModifier(isEnabled: isEnabled))
+    }
+}
+
+private struct ReaderImageDimmingModifier: ViewModifier {
+    let isEnabled: Bool
+    @AppStorage(ReaderSettingsKey.darkModeImageDimmingStrength) private var dimmingStrength = 0.20
+
+    func body(content: Content) -> some View {
         if isEnabled {
-            overlay {
+            content.overlay {
                 Color.black
-                    .opacity(0.2)
+                    .opacity(min(max(dimmingStrength, 0.05), 0.65))
                     .allowsHitTesting(false)
             }
         } else {
-            self
+            content
         }
     }
 }

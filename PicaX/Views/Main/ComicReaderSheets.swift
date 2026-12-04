@@ -50,6 +50,7 @@ struct ReaderChapterCommentsView: View {
 
                         if canLoadMore {
                             Button {
+                                ReaderZoomTapSuppressor.suppressTap()
                                 Task { await loadMore() }
                             } label: {
                                 if isLoadingMore {
@@ -69,7 +70,19 @@ struct ReaderChapterCommentsView: View {
                         }
                     }
                 case .failed(let message):
-                    ReaderCommentsEmptyView(title: "评论加载失败", subtitle: message)
+                    VStack(spacing: 12) {
+                        ReaderCommentsEmptyView(title: "评论加载失败", subtitle: message)
+                        Button {
+                            ReaderZoomTapSuppressor.suppressTap()
+                            AppHaptics.lightImpact()
+                            Task { await load() }
+                        } label: {
+                            Label("重试", systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
             }
             .padding(16)
@@ -249,6 +262,7 @@ struct ReaderChapterPickerSheet: View {
     let onSelectReadingListEntry: (ReadingListEntry) -> Void
     let onSelect: (Int) -> Void
     @State private var selectedTab: ReaderChapterSheetTab
+    @State private var chapterSearchText = ""
 
     init(
         chapters: [ComicChapter],
@@ -272,10 +286,10 @@ struct ReaderChapterPickerSheet: View {
                 .navigationTitle(selectedTab.title(hasReadingList: listContext != nil))
                 .toolbar {
                     #if os(iOS)
-                    ToolbarItem(placement: .picaxTopBarLeading) {
-                        EditButton()
-                            .opacity(selectedTab == .readingList && listContext != nil ? 1 : 0)
-                            .disabled(selectedTab != .readingList || listContext?.entries.isEmpty != false)
+                    if selectedTab == .readingList, let listContext, !listContext.entries.isEmpty {
+                        ToolbarItem(placement: .picaxTopBarLeading) {
+                            EditButton()
+                        }
                     }
                     #endif
 
@@ -334,11 +348,29 @@ struct ReaderChapterPickerSheet: View {
         }
     }
 
+    private var filteredChapters: [(offset: Int, element: ComicChapter)] {
+        let indexed = Array(chapters.enumerated())
+        let query = chapterSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return indexed }
+        return indexed.filter { entry in
+            entry.element.title.localizedCaseInsensitiveContains(query)
+                || "\(entry.offset + 1)".contains(query)
+        }
+    }
+
     private var chapterList: some View {
-        List {
+        ScrollViewReader { proxy in
+            chapterListBase(proxy: proxy)
+        }
+    }
+
+    @ViewBuilder
+    private func chapterListBase(proxy: ScrollViewProxy) -> some View {
+        let list = List {
             Section {
-                ForEach(Array(chapters.enumerated()), id: \.element.id) { index, chapter in
+                ForEach(filteredChapters, id: \.element.id) { index, chapter in
                     Button {
+                        AppHaptics.selection()
                         onSelect(index)
                     } label: {
                         HStack {
@@ -351,10 +383,23 @@ struct ReaderChapterPickerSheet: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .id(index)
                 }
             }
         }
         .picaxInsetGroupedListStyle()
+        .onAppear {
+            guard chapters.indices.contains(selectedIndex) else { return }
+            DispatchQueue.main.async {
+                proxy.scrollTo(selectedIndex, anchor: .center)
+            }
+        }
+
+        if chapters.count >= 20 {
+            list.searchable(text: $chapterSearchText, prompt: "筛选章节")
+        } else {
+            list
+        }
     }
 
     private func readingList(_ listContext: ComicReaderListContext) -> some View {
