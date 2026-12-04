@@ -199,6 +199,23 @@ struct ComicDownloadTask: Identifiable, Equatable, Codable {
         }
         return "\(completedChapterIndexes.count)/\(chapterIndexes.count) 章"
     }
+
+    var progressPercentageText: String? {
+        guard !needsChapterResolution else { return nil }
+        let percent = Int((min(max(progress, 0), 1) * 100).rounded())
+        return "\(percent)%"
+    }
+
+    var downloadedBytesText: String? {
+        guard downloadedBytes > 0 else { return nil }
+        return Self.byteFormatter.string(fromByteCount: downloadedBytes)
+    }
+
+    private static let byteFormatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter
+    }()
 }
 
 enum ComicDownloadTaskStatus: String, Codable {
@@ -380,22 +397,47 @@ private struct DownloadTaskObservationSignature: Equatable {
 
 @MainActor
 final class DownloadTaskStore: ObservableObject {
-    @Published fileprivate(set) var tasks: [ComicDownloadTask]
+    @Published fileprivate(set) var tasks: [ComicDownloadTask] {
+        didSet {
+            rebuildIndex()
+        }
+    }
+
+    private var tasksByComicKey: [String: ComicDownloadTask] = [:]
 
     init(tasks: [ComicDownloadTask] = []) {
         self.tasks = tasks
+        rebuildIndex()
     }
 
     func task(for item: ComicListItem) -> ComicDownloadTask? {
-        tasks.first {
-            $0.item.platform == item.platform && $0.item.id == item.id
+        tasksByComicKey[Self.comicKey(for: item)]
+    }
+
+    nonisolated static func comicKey(for item: ComicListItem) -> String {
+        "\(item.platform.id)-\(item.id)"
+    }
+
+    private func rebuildIndex() {
+        var map: [String: ComicDownloadTask] = [:]
+        map.reserveCapacity(tasks.count)
+        for task in tasks {
+            let key = Self.comicKey(for: task.item)
+            if map[key] == nil {
+                map[key] = task
+            }
         }
+        tasksByComicKey = map
     }
 }
 
 @MainActor
 final class DownloadService: ObservableObject {
-    @Published private(set) var records: [DownloadRecord] = []
+    @Published private(set) var records: [DownloadRecord] = [] {
+        didSet {
+            rebuildRecordIndex()
+        }
+    }
     let taskStore: DownloadTaskStore
 
     private(set) var tasks: [ComicDownloadTask] {
@@ -409,9 +451,14 @@ final class DownloadService: ObservableObject {
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
     private var workerTask: Task<Void, Never>?
+    private var workerTaskToken: UUID?
+    private var activeChildTasks: [String: Task<Void, Never>] = [:]
     private var taskStructureCancellable: AnyCancellable?
-    private var lastTaskProgressPublicationDate = Date.distantPast
+    private var lastTaskProgressPublicationDates: [String: Date] = [:]
     private var lastProgressPresentationRefreshDate = Date.distantPast
+    private var recordsByID: [String: DownloadRecord] = [:]
+    private var verifiedCoverURLCache: [String: URL?] = [:]
+    private var didScheduleStaleExportCleanup = false
     var accountProvider: ((ComicPlatform) -> PlatformAccount?)?
     #if os(iOS)
     private lazy var backgroundExecution = DownloadBackgroundExecutionController { [weak self] in
@@ -472,6 +519,7 @@ final class DownloadService: ObservableObject {
             )
         }
         records = PicaXSQLiteStore.loadDownloadRecords()
+        rebuildRecordIndex()
         taskStructureCancellable = taskStore.$tasks
             .map { tasks in
                 tasks.map {
@@ -491,10 +539,17 @@ final class DownloadService: ObservableObject {
 
     deinit {
         workerTask?.cancel()
+        for childTask in activeChildTasks.values {
+            childTask.cancel()
+        }
     }
 
     func configure(accountProvider: @escaping (ComicPlatform) -> PlatformAccount?) {
         self.accountProvider = accountProvider
+        if !didScheduleStaleExportCleanup {
+            didScheduleStaleExportCleanup = true
+            Self.cleanupStaleExportDirectories()
+        }
         startIfNeeded()
         refreshProgressPresentation()
         refreshBackgroundExecution()
@@ -520,11 +575,11 @@ final class DownloadService: ObservableObject {
     }
 
     func record(for item: ComicListItem) -> DownloadRecord? {
-        records.first { $0.id == downloadID(for: item) }
+        recordsByID[downloadID(for: item)]
     }
 
     func task(for item: ComicListItem) -> ComicDownloadTask? {
-        tasks.first { $0.item.platform == item.platform && $0.item.id == item.id }
+        taskStore.task(for: item)
     }
 
     func downloadedChapterIndexes(for item: ComicListItem) -> Set<Int> {
@@ -532,12 +587,33 @@ final class DownloadService: ObservableObject {
     }
 
     func localCoverURL(for record: DownloadRecord) -> URL? {
-        guard let coverFileName = record.coverFileName,
-              let directoryURL = comicDirectoryURLIfAvailable(for: record.item) else {
+        guard let coverFileName = record.coverFileName, !coverFileName.isEmpty else {
+            return nil
+        }
+        let cacheKey = "\(record.id)|\(coverFileName)"
+        if let cached = verifiedCoverURLCache[cacheKey] {
+            return cached
+        }
+        guard let directoryURL = comicDirectoryURLIfAvailable(for: record.item) else {
+            verifiedCoverURLCache[cacheKey] = nil
             return nil
         }
         let url = directoryURL.appendingPathComponent(coverFileName)
-        return fileManager.fileExists(atPath: url.path) ? url : nil
+        let resolved: URL? = fileManager.fileExists(atPath: url.path) ? url : nil
+        verifiedCoverURLCache[cacheKey] = resolved
+        return resolved
+    }
+
+    private func rebuildRecordIndex() {
+        var map: [String: DownloadRecord] = [:]
+        map.reserveCapacity(records.count)
+        for record in records {
+            if map[record.id] == nil {
+                map[record.id] = record
+            }
+        }
+        recordsByID = map
+        verifiedCoverURLCache.removeAll(keepingCapacity: true)
     }
 
     func localChapterImages(for record: DownloadRecord, chapterIndex: Int) async -> [ComicChapterImage] {
@@ -659,6 +735,7 @@ final class DownloadService: ObservableObject {
             value.status = .paused
             value.errorMessage = nil
         }
+        activeChildTasks[task.id]?.cancel()
         saveTasks()
     }
 
@@ -671,6 +748,48 @@ final class DownloadService: ObservableObject {
             value.currentPageIndex = 0
             value.currentPageCount = 0
         }
+        saveTasks()
+        startIfNeeded()
+    }
+
+    func pauseAll() {
+        var didChange = false
+        for index in tasks.indices where tasks[index].status == .queued || tasks[index].status == .downloading {
+            tasks[index].status = .paused
+            tasks[index].errorMessage = nil
+            activeChildTasks[tasks[index].id]?.cancel()
+            didChange = true
+        }
+        guard didChange else { return }
+        saveTasks()
+    }
+
+    func resumeAll() {
+        var didChange = false
+        for index in tasks.indices where tasks[index].status == .paused {
+            tasks[index].status = .queued
+            tasks[index].errorMessage = nil
+            tasks[index].currentChapterIndex = nil
+            tasks[index].currentPageIndex = 0
+            tasks[index].currentPageCount = 0
+            didChange = true
+        }
+        guard didChange else { return }
+        saveTasks()
+        startIfNeeded()
+    }
+
+    func retryAllFailed() {
+        var didChange = false
+        for index in tasks.indices where tasks[index].status == .failed {
+            tasks[index].status = .queued
+            tasks[index].errorMessage = nil
+            tasks[index].currentChapterIndex = nil
+            tasks[index].currentPageIndex = 0
+            tasks[index].currentPageCount = 0
+            didChange = true
+        }
+        guard didChange else { return }
         saveTasks()
         startIfNeeded()
     }
@@ -705,12 +824,19 @@ final class DownloadService: ObservableObject {
 
     func removeTask(_ task: ComicDownloadTask) {
         tasks.removeAll { $0.id == task.id }
+        activeChildTasks[task.id]?.cancel()
+        lastTaskProgressPublicationDates.removeValue(forKey: task.id)
         saveTasks()
     }
 
     func clearTasks() {
         guard !tasks.isEmpty else { return }
         tasks.removeAll()
+        for childTask in activeChildTasks.values {
+            childTask.cancel()
+        }
+        activeChildTasks.removeAll()
+        lastTaskProgressPublicationDates.removeAll()
         saveTasks()
     }
 
@@ -741,6 +867,7 @@ final class DownloadService: ObservableObject {
 
     func reloadFromDefaults() {
         records = PicaXSQLiteStore.loadDownloadRecords()
+        rebuildRecordIndex()
         tasks = Self.loadTasks(defaults: defaults, decoder: decoder)
         startIfNeeded()
         refreshProgressPresentation()
@@ -798,33 +925,53 @@ final class DownloadService: ObservableObject {
         #endif
         guard workerTask == nil else { return }
         guard tasks.contains(where: { $0.status.canRun }) else { return }
+        let token = UUID()
+        workerTaskToken = token
         workerTask = Task { [weak self] in
-            await self?.processQueue()
+            await self?.processQueue(token: token)
         }
     }
 
-    private func processQueue() async {
+    private func processQueue(token: UUID) async {
         defer {
-            workerTask = nil
-            if tasks.contains(where: { $0.status.canRun }) {
-                startIfNeeded()
+            if workerTaskToken == token {
+                workerTask = nil
+                workerTaskToken = nil
+                if tasks.contains(where: { $0.status.canRun }) {
+                    startIfNeeded()
+                }
             }
         }
 
         await withTaskGroup(of: String.self) { group in
             var activeTaskIDs = Set<String>()
 
-            while activeTaskIDs.count < maxConcurrentDownloads,
-                  let taskID = nextQueuedDownloadTaskID(excluding: activeTaskIDs) {
+            @MainActor
+            func launchTask(_ taskID: String) {
                 activeTaskIDs.insert(taskID)
-                group.addTask { [weak self] in
+                let child = Task<Void, Never> { [weak self] in
                     await self?.runTask(id: taskID)
+                }
+                activeChildTasks[taskID] = child
+                group.addTask {
+                    await withTaskCancellationHandler {
+                        await child.value
+                    } onCancel: {
+                        child.cancel()
+                    }
                     return taskID
                 }
             }
 
+            while activeTaskIDs.count < maxConcurrentDownloads,
+                  let taskID = nextQueuedDownloadTaskID(excluding: activeTaskIDs) {
+                launchTask(taskID)
+            }
+
             while let completedTaskID = await group.next() {
                 activeTaskIDs.remove(completedTaskID)
+                activeChildTasks.removeValue(forKey: completedTaskID)
+                lastTaskProgressPublicationDates.removeValue(forKey: completedTaskID)
 
                 if Task.isCancelled {
                     group.cancelAll()
@@ -833,11 +980,7 @@ final class DownloadService: ObservableObject {
 
                 while activeTaskIDs.count < maxConcurrentDownloads,
                       let taskID = nextQueuedDownloadTaskID(excluding: activeTaskIDs) {
-                    activeTaskIDs.insert(taskID)
-                    group.addTask { [weak self] in
-                        await self?.runTask(id: taskID)
-                        return taskID
-                    }
+                    launchTask(taskID)
                 }
             }
         }
@@ -863,6 +1006,11 @@ final class DownloadService: ObservableObject {
         backgroundExecutionExpired = true
         workerTask?.cancel()
         workerTask = nil
+        workerTaskToken = nil
+        for childTask in activeChildTasks.values {
+            childTask.cancel()
+        }
+        activeChildTasks.removeAll()
         for index in tasks.indices where tasks[index].status == .downloading {
             tasks[index].status = .queued
             tasks[index].currentChapterIndex = nil
@@ -978,11 +1126,13 @@ final class DownloadService: ObservableObject {
             tasks.removeAll { $0.id == id }
             saveTasks()
         } catch where error.isTaskCancellation {
-            updateTask(id) { value in
-                value.status = .queued
-                value.errorMessage = nil
+            if tasks.first(where: { $0.id == id })?.status == .downloading {
+                updateTask(id) { value in
+                    value.status = .queued
+                    value.errorMessage = nil
+                }
+                saveTasks()
             }
-            saveTasks()
         } catch DownloadTaskControlError.stopped {
             saveTasks()
         } catch {
@@ -1056,6 +1206,7 @@ final class DownloadService: ObservableObject {
         let maxPages = supportsPagination ? 20 : 1
 
         for page in 1...maxPages {
+            guard !Task.isCancelled else { break }
             guard let pageComments = try? await contentService.loadChapterComments(
                 item: item,
                 chapter: chapter,
@@ -1139,8 +1290,9 @@ final class DownloadService: ObservableObject {
                 completedPageCount += 1
                 pendingDownloadedBytes += Int64(result.byteCount)
                 let now = Date()
+                let lastPublished = lastTaskProgressPublicationDates[taskID] ?? .distantPast
                 let shouldPublishProgress = completedPageCount == images.count
-                    || now.timeIntervalSince(lastTaskProgressPublicationDate) >= 0.25
+                    || now.timeIntervalSince(lastPublished) >= 0.25
                 if shouldPublishProgress {
                     updateTask(taskID) { value in
                         value.currentPageIndex = completedPageCount
@@ -1148,7 +1300,7 @@ final class DownloadService: ObservableObject {
                         value.downloadedBytes += pendingDownloadedBytes
                     }
                     pendingDownloadedBytes = 0
-                    lastTaskProgressPublicationDate = now
+                    lastTaskProgressPublicationDates[taskID] = now
                     refreshProgressPresentationIfNeeded()
                 }
                 enqueueNextPage()
@@ -1218,6 +1370,9 @@ final class DownloadService: ObservableObject {
                     storesInCache: !bypassesCache && readsImagesFromCache
                 )
             } catch {
+                if error.isTaskCancellation {
+                    throw error
+                }
                 lastError = error
                 guard attempt < attempts - 1 else { break }
                 try await Task.sleep(nanoseconds: 500_000_000)
@@ -1568,27 +1723,59 @@ final class DownloadService: ObservableObject {
         }
 
         var pageCount = 0
-        for imageURL in imageURLs {
-            try autoreleasepool {
-                guard let imageSource = CGImageSourceCreateWithURL(imageURL as CFURL, nil),
-                      let image = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) else {
-                    throw DownloadPDFExportError.unreadableImage(imageURL.lastPathComponent)
-                }
+        do {
+            for imageURL in imageURLs {
+                try Task.checkCancellation()
+                try autoreleasepool {
+                    guard let imageSource = CGImageSourceCreateWithURL(imageURL as CFURL, nil),
+                          let image = CGImageSourceCreateImageAtIndex(imageSource, 0, nil) else {
+                        throw DownloadPDFExportError.unreadableImage(imageURL.lastPathComponent)
+                    }
 
-                let pageWidth = max(CGFloat(image.width), 1)
-                let pageHeight = max(CGFloat(image.height), 1)
-                var mediaBox = CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight)
-                context.beginPage(mediaBox: &mediaBox)
-                context.draw(image, in: mediaBox)
-                context.endPage()
-                pageCount += 1
+                    let pageWidth = max(CGFloat(image.width), 1)
+                    let pageHeight = max(CGFloat(image.height), 1)
+                    var mediaBox = CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight)
+                    context.beginPage(mediaBox: &mediaBox)
+                    context.draw(image, in: mediaBox)
+                    context.endPage()
+                    pageCount += 1
+                }
             }
+        } catch {
+            context.closePDF()
+            try? FileManager.default.removeItem(at: outputURL)
+            throw error
         }
 
         context.closePDF()
         guard pageCount > 0 else {
             try? FileManager.default.removeItem(at: outputURL)
             throw DownloadPDFExportError.noImages
+        }
+    }
+
+    private nonisolated static func cleanupStaleExportDirectories(maxAge: TimeInterval = 2 * 60 * 60) {
+        Task.detached(priority: .utility) {
+            let fileManager = FileManager.default
+            let tempRoot = fileManager.temporaryDirectory
+            guard let items = try? fileManager.contentsOfDirectory(
+                at: tempRoot,
+                includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) else {
+                return
+            }
+
+            let cutoff = Date().addingTimeInterval(-maxAge)
+            for url in items where url.lastPathComponent.hasPrefix("PicaX-") {
+                let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isDirectoryKey])
+                guard values?.isDirectory == true,
+                      let modifiedAt = values?.contentModificationDate,
+                      modifiedAt < cutoff else {
+                    continue
+                }
+                try? fileManager.removeItem(at: url)
+            }
         }
     }
 

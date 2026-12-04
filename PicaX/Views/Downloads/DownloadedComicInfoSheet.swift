@@ -50,6 +50,10 @@ struct DownloadedComicInfoSheet: View {
                     openSearch: { tag in
                         openSearch(DownloadedComicSearchRequest(tag: tag))
                         dismiss()
+                    },
+                    openChapter: { originalChapterIndex in
+                        let compactIndex = compactChapterIndex(for: originalChapterIndex) ?? 0
+                        openLocalReader(chapterIndex: compactIndex, pageIndex: 0)
                     }
                 )
             }
@@ -207,7 +211,7 @@ private struct DownloadedComicInfoHeader: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(record.item.accentColor)
 
-                Text(record.directoryName)
+                Text("\(record.item.platformTitle) · \(record.updatedAtText)")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -246,12 +250,15 @@ private struct DownloadedChapterRow: View {
 }
 
 private struct DownloadedComicInfoFooter: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     let record: DownloadRecord
     let service: ComicContentService
     let readTitle: String
     let canRead: Bool
     let read: () -> Void
     let openSearch: (ComicTagReference) -> Void
+    let openChapter: (Int) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -269,37 +276,61 @@ private struct DownloadedComicInfoFooter: View {
     private var buttons: some View {
         if #available(iOS 26, macOS 26, visionOS 26, *) {
             GlassEffectContainer(spacing: 12) {
-                HStack(spacing: 12) {
-                    detailLink
-                        .buttonStyle(.glass)
-
-                    Button(action: read) {
-                        buttonLabel(readTitle)
+                if dynamicTypeSize.isAccessibilitySize {
+                    VStack(spacing: 12) {
+                        glassButtons
                     }
-                    .buttonStyle(.glassProminent)
-                    .disabled(!canRead)
+                } else {
+                    HStack(spacing: 12) {
+                        glassButtons
+                    }
                 }
+            }
+        } else if dynamicTypeSize.isAccessibilitySize {
+            VStack(spacing: 12) {
+                fallbackButtons
             }
         } else {
             HStack(spacing: 12) {
-                detailLink
-                    .buttonStyle(.bordered)
-
-                Button(action: read) {
-                    buttonLabel(readTitle)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(!canRead)
+                fallbackButtons
             }
         }
     }
 
+    @available(iOS 26, macOS 26, visionOS 26, *)
+    @ViewBuilder
+    private var glassButtons: some View {
+        detailLink
+            .buttonStyle(.glass)
+
+        Button(action: read) {
+            buttonLabel(readTitle)
+        }
+        .buttonStyle(.glassProminent)
+        .disabled(!canRead)
+    }
+
+    @ViewBuilder
+    private var fallbackButtons: some View {
+        detailLink
+            .buttonStyle(.bordered)
+
+        Button(action: read) {
+            buttonLabel(readTitle)
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(!canRead)
+    }
+
     private var detailLink: some View {
         NavigationLink {
-            DownloadedComicDetailPage(record: record, service: service) { tag in
-                openSearch(tag)
-            }
-                .picaxHidesTabBar()
+            DownloadedComicDetailPage(
+                record: record,
+                service: service,
+                openSearch: openSearch,
+                openChapter: openChapter
+            )
+            .picaxHidesTabBar()
         } label: {
             buttonLabel("查看详情")
         }
@@ -312,7 +343,9 @@ private struct DownloadedComicInfoFooter: View {
 
     private func buttonLabel(_ title: String) -> some View {
         Text(title)
+            .font(.subheadline.weight(.semibold))
             .frame(maxWidth: .infinity)
+            .frame(height: 42)
     }
 }
 

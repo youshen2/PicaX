@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct DownloadListPage: View {
     @EnvironmentObject private var downloadService: DownloadService
+    @EnvironmentObject private var downloadTaskStore: DownloadTaskStore
     let service: ComicContentService
 
     @State private var showsQueueSheet = false
@@ -13,12 +14,13 @@ struct DownloadListPage: View {
     @State private var readerRequest: DownloadedComicReaderRequest?
     @State private var readingListRequest: ReadingListRequest?
     @State private var searchRequest: DownloadedComicSearchRequest?
+    @State private var searchText = ""
     @State private var selectedPlatform: ComicPlatform?
     @State private var completionFilter: DownloadCompletionFilter = .all
     @State private var sortOption: DownloadSortOption = .updatedAt
     @State private var sortDirection: DownloadSortDirection = .descending
     @State private var displayRecords: [DownloadRecord] = []
-    @State private var exportingRecordID: String?
+    @State private var exportingRecordTitle: String?
     @State private var archiveExportDocument = DownloadedComicExportDocument()
     @State private var archiveExportFileName = "漫画.zip"
     @State private var showsArchiveExporter = false
@@ -26,6 +28,12 @@ struct DownloadListPage: View {
     @State private var pdfExportFileName = "漫画.pdf"
     @State private var showsPDFExporter = false
     @State private var exportFeedback: DownloadArchiveExportFeedback?
+    @State private var toastMessage: PicaxToastMessage?
+    #if os(iOS)
+    @State private var isEditingDownloads = false
+    @State private var selectedRecordIDs: Set<String> = []
+    @State private var showsBatchDeleteConfirmation = false
+    #endif
 
     var body: some View {
         Group {
@@ -33,25 +41,68 @@ struct DownloadListPage: View {
         }
         .picaxSensitiveImageContent(!displayRecords.isEmpty)
         .navigationTitle("下载")
+        .searchable(
+            text: $searchText,
+            placement: .picaxNavigationSearch,
+            prompt: "搜索已下载漫画、作者、标签"
+        )
         .toolbar {
             ToolbarItemGroup(placement: .picaxTopBarTrailing) {
-                Button { showsLocalImporter = true } label: { Image(systemName: "square.and.arrow.down") }
-                    .accessibilityLabel("导入本地漫画")
+                #if os(iOS)
+                if !displayRecords.isEmpty {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            if isEditingDownloads {
+                                exitBatchSelection()
+                            } else {
+                                isEditingDownloads = true
+                            }
+                        }
+                    } label: {
+                        Text(isEditingDownloads ? "完成" : "选择")
+                    }
+                }
+                #endif
+
+                Button { showsLocalImporter = true } label: {
+                    Image(systemName: "square.and.arrow.down")
+                }
+                .accessibilityLabel("导入本地漫画")
+
                 Button {
                     showsQueueSheet = true
                 } label: {
-                    Image(systemName: "tray.and.arrow.down")
+                    queueToolbarIcon
                 }
-                .accessibilityLabel("下载队列")
+                .accessibilityLabel(queueToolbarAccessibilityLabel)
 
                 Button {
                     showsFilterSheet = true
                 } label: {
-                    Image(systemName: "slider.horizontal.3")
+                    Image(systemName: hasActiveFilters ? "line.3.horizontal.decrease.circle.fill" : "slider.horizontal.3")
                 }
                 .accessibilityLabel("高级筛选")
             }
         }
+        #if os(iOS)
+        .safeAreaInset(edge: .bottom) {
+            if isEditingDownloads {
+                batchSelectionBar
+            }
+        }
+        .alert("删除选中的 \(selectedRecordIDs.count) 部漫画？", isPresented: $showsBatchDeleteConfirmation) {
+            Button("删除", role: .destructive) {
+                let count = selectedRecordIDs.count
+                AppHaptics.warning()
+                downloadService.removeRecords(withIDs: selectedRecordIDs)
+                exitBatchSelection()
+                toastMessage = PicaxToastMessage("已删除 \(count) 部漫画", systemImage: "trash")
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("此操作会删除所选漫画的全部本地文件，无法恢复。")
+        }
+        #endif
         .sheet(isPresented: $showsLocalImporter) { LocalComicImportSheet() }
         .sheet(item: $integrityRecord) { DownloadIntegritySheet(record: $0) }
         .sheet(isPresented: $showsQueueSheet) {
@@ -87,12 +138,14 @@ struct DownloadListPage: View {
             pdfExportDocument = DownloadedComicExportDocument()
             handleExportResult(result)
         }
-        .alert(item: $exportFeedback) { feedback in
-            Alert(
-                title: Text(feedback.title),
-                message: Text(feedback.message),
-                dismissButton: .default(Text("好"))
-            )
+        .alert(
+            exportFeedback?.title ?? "提示",
+            isPresented: exportFeedbackBinding,
+            presenting: exportFeedback
+        ) { _ in
+            Button("好", role: .cancel) {}
+        } message: { feedback in
+            Text(feedback.message)
         }
         .sheet(item: $selectedRecord) { record in
             DownloadedComicInfoSheet(record: record, service: service) { request in
@@ -102,7 +155,7 @@ struct DownloadListPage: View {
                 selectedRecord = nil
                 searchRequest = request
             }
-                .picaxPresentationDetents([.medium, .large])
+            .picaxPresentationDetents([.medium, .large])
         }
         .picaxNavigationDestination(item: $readerRequest) { request in
             DownloadedComicReaderPage(request: request, service: service)
@@ -113,100 +166,276 @@ struct DownloadListPage: View {
         .picaxNavigationDestination(item: $searchRequest) { request in
             ComicSearchPage(initialQuery: request.tag.query, platform: request.tag.platform, service: service)
         }
+        .picaxToast($toastMessage)
         .task {
             refreshDisplayRecords()
         }
-        .onChange(of: downloadService.records) { _ in
+        .picaxOnChange(of: downloadService.records) { _, _ in
             refreshDisplayRecords()
         }
-        .onChange(of: selectedPlatform) { _ in
+        .picaxOnChange(of: searchText) { _, _ in
             refreshDisplayRecords()
         }
-        .onChange(of: completionFilter) { _ in
+        .picaxOnChange(of: selectedPlatform) { _, _ in
             refreshDisplayRecords()
         }
-        .onChange(of: sortOption) { _ in
+        .picaxOnChange(of: completionFilter) { _, _ in
             refreshDisplayRecords()
         }
-        .onChange(of: sortDirection) { _ in
+        .picaxOnChange(of: sortOption) { _, _ in
             refreshDisplayRecords()
         }
+        .picaxOnChange(of: sortDirection) { _, _ in
+            refreshDisplayRecords()
+        }
+    }
+
+    @ViewBuilder
+    private var queueToolbarIcon: some View {
+        let failedCount = downloadTaskStore.tasks.filter { $0.status == .failed }.count
+        let activeCount = downloadTaskStore.tasks.filter { $0.status == .downloading || $0.status == .queued }.count
+        if failedCount > 0 {
+            Image(systemName: "exclamationmark.arrow.circlepath")
+                .foregroundStyle(.red)
+        } else if activeCount > 0 {
+            Image(systemName: "tray.and.arrow.down.fill")
+                .foregroundStyle(Color.accentColor)
+        } else {
+            Image(systemName: "tray.and.arrow.down")
+        }
+    }
+
+    private var queueToolbarAccessibilityLabel: String {
+        let count = downloadTaskStore.tasks.count
+        return count > 0 ? "下载队列（\(count) 个任务）" : "下载队列"
+    }
+
+    private var exportFeedbackBinding: Binding<Bool> {
+        Binding(
+            get: { exportFeedback != nil },
+            set: { isPresented in
+                if !isPresented {
+                    exportFeedback = nil
+                }
+            }
+        )
     }
 
     private func handleExportResult(_ result: Result<URL, Error>) {
-        if case .failure(let error) = result {
-            exportFeedback = DownloadArchiveExportFeedback(title: "导出失败", message: error.localizedDescription)
+        switch result {
+        case .success:
+            AppHaptics.success()
+            toastMessage = PicaxToastMessage("导出成功", systemImage: "checkmark.circle.fill")
+        case .failure(let error):
+            if !error.isTaskCancellation {
+                AppHaptics.error()
+                exportFeedback = DownloadArchiveExportFeedback(title: "导出失败", message: error.localizedDescription)
+            }
         }
     }
 
+    @ViewBuilder
     private var downloadList: some View {
+        #if os(iOS)
+        List(selection: isEditingDownloads ? $selectedRecordIDs : nil) {
+            downloadListContent
+        }
+        .environment(\.editMode, .constant(isEditingDownloads ? .active : .inactive))
+        .picaxInsetGroupedListStyle()
+        .background(AppColor.groupedBackground)
+        #else
         List {
-            if displayRecords.isEmpty {
-                ContentUnavailableView(
-                    emptyTitle,
-                    systemImage: "arrow.down.circle",
-                    description: Text(emptyDescription)
-                )
-                .listRowBackground(Color.clear)
-            } else {
-                Section("已下载") {
-                    if !readableDisplayRecords.isEmpty {
-                        Button {
-                            Task { @MainActor in
-                                readingListRequest = ReadingListRequest(
-                                    title: "已下载",
-                                    entries: readableDisplayRecords.map { record in
-                                        ReadingListEntry.downloaded(
-                                            record,
-                                            coverURL: downloadService.localCoverURL(for: record) ?? record.item.coverURL
-                                        )
-                                    }
-                                )
-                            }
-                        } label: {
-                            Label("阅读全部", systemImage: "play.circle")
-                        }
-                    }
-
-                    ForEach(displayRecords) { record in
-                        Button {
-                            selectedRecord = record
-                        } label: {
-                            DownloadRecordRow(
-                                record: record,
-                                coverURL: downloadService.localCoverURL(for: record) ?? record.item.coverURL
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button("检查完整性与修复") { integrityRecord = record }
-                            Button {
-                                prepareArchiveExport(for: record)
-                            } label: {
-                                Label("以 ZIP 导出", systemImage: "archivebox")
-                            }
-                            .disabled(exportingRecordID != nil)
-
-                            Button {
-                                preparePDFExport(for: record)
-                            } label: {
-                                Label("以 PDF 导出", systemImage: "doc.richtext")
-                            }
-                            .disabled(exportingRecordID != nil)
-                        }
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) {
-                                downloadService.removeRecord(record)
-                            } label: {
-                                Label("删除", systemImage: "trash")
-                            }
-                        }
-                    }
-                }
-            }
+            downloadListContent
         }
         .picaxInsetGroupedListStyle()
         .background(AppColor.groupedBackground)
+        #endif
+    }
+
+    @ViewBuilder
+    private var downloadListContent: some View {
+        if let exportingRecordTitle {
+            Section {
+                HStack(spacing: 12) {
+                    ProgressView()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("正在导出文件…")
+                            .font(.subheadline.weight(.medium))
+                        Text(exportingRecordTitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+
+        if !downloadTaskStore.tasks.isEmpty {
+            Section {
+                Button {
+                    showsQueueSheet = true
+                } label: {
+                    DownloadQueueSummaryBanner(tasks: downloadTaskStore.tasks)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+
+        if displayRecords.isEmpty {
+            ContentUnavailableView(
+                emptyTitle,
+                systemImage: hasActiveFilters || !trimmedSearchText.isEmpty ? "magnifyingglass" : "arrow.down.circle",
+                description: Text(emptyDescription)
+            )
+            .listRowBackground(Color.clear)
+        } else {
+            Section {
+                if !readableDisplayRecords.isEmpty && !isBatchEditingActive {
+                    Button {
+                        Task { @MainActor in
+                            readingListRequest = ReadingListRequest(
+                                title: "已下载",
+                                entries: readableDisplayRecords.map { record in
+                                    ReadingListEntry.downloaded(
+                                        record,
+                                        coverURL: downloadService.localCoverURL(for: record) ?? record.item.coverURL
+                                    )
+                                }
+                            )
+                        }
+                    } label: {
+                        Label("阅读全部（\(readableDisplayRecords.count)）", systemImage: "play.circle")
+                    }
+                }
+
+                ForEach(displayRecords) { record in
+                    recordRow(for: record)
+                }
+            } header: {
+                Text(downloadedSectionHeaderTitle)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func recordRow(for record: DownloadRecord) -> some View {
+        let rowContent = DownloadRecordRow(
+            record: record,
+            coverURL: downloadService.localCoverURL(for: record) ?? record.item.coverURL
+        )
+
+        Group {
+            if isBatchEditingActive {
+                rowContent
+            } else {
+                Button {
+                    selectedRecord = record
+                } label: {
+                    rowContent
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .tag(record.id)
+        .contextMenu {
+            Button {
+                integrityRecord = record
+            } label: {
+                Label("检查完整性与修复", systemImage: "checkmark.shield")
+            }
+
+            Button {
+                prepareArchiveExport(for: record)
+            } label: {
+                Label("以 ZIP 导出", systemImage: "archivebox")
+            }
+            .disabled(exportingRecordTitle != nil)
+
+            Button {
+                preparePDFExport(for: record)
+            } label: {
+                Label("以 PDF 导出", systemImage: "doc.richtext")
+            }
+            .disabled(exportingRecordTitle != nil)
+
+            Divider()
+
+            Button(role: .destructive) {
+                AppHaptics.warning()
+                downloadService.removeRecord(record)
+            } label: {
+                Label("删除", systemImage: "trash")
+            }
+        }
+        .swipeActions(edge: .trailing) {
+            Button(role: .destructive) {
+                AppHaptics.warning()
+                downloadService.removeRecord(record)
+            } label: {
+                Label("删除", systemImage: "trash")
+            }
+        }
+    }
+
+    private var isBatchEditingActive: Bool {
+        #if os(iOS)
+        isEditingDownloads
+        #else
+        false
+        #endif
+    }
+
+    #if os(iOS)
+    private var batchSelectionBar: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 12) {
+                let allSelected = !displayRecords.isEmpty && selectedRecordIDs.count == displayRecords.count
+                Button(allSelected ? "取消全选" : "全选") {
+                    AppHaptics.selection()
+                    if allSelected {
+                        selectedRecordIDs.removeAll()
+                    } else {
+                        selectedRecordIDs = Set(displayRecords.map(\.id))
+                    }
+                }
+                .buttonStyle(.bordered)
+
+                Spacer()
+
+                Button(role: .destructive) {
+                    showsBatchDeleteConfirmation = true
+                } label: {
+                    Label(
+                        selectedRecordIDs.isEmpty ? "删除选中" : "删除选中 (\(selectedRecordIDs.count))",
+                        systemImage: "trash"
+                    )
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                .disabled(selectedRecordIDs.isEmpty)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+        }
+        .background(.regularMaterial)
+    }
+
+    private func exitBatchSelection() {
+        isEditingDownloads = false
+        selectedRecordIDs.removeAll()
+    }
+    #endif
+
+    private var downloadedSectionHeaderTitle: String {
+        let totalBytes = displayRecords.reduce(Int64(0)) { $0 + $1.totalBytes }
+        if totalBytes > 0 {
+            let formattedSize = Self.byteFormatter.string(fromByteCount: totalBytes)
+            return "已下载 · \(displayRecords.count) 部 · \(formattedSize)"
+        }
+        return "已下载 · \(displayRecords.count) 部"
     }
 
     private var readableDisplayRecords: [DownloadRecord] {
@@ -214,8 +443,8 @@ struct DownloadListPage: View {
     }
 
     private func prepareArchiveExport(for record: DownloadRecord) {
-        guard exportingRecordID == nil else { return }
-        exportingRecordID = record.id
+        guard exportingRecordTitle == nil else { return }
+        exportingRecordTitle = record.item.title
 
         Task { @MainActor in
             do {
@@ -225,15 +454,16 @@ struct DownloadListPage: View {
                 archiveExportFileName = export.fileName
                 showsArchiveExporter = true
             } catch {
+                AppHaptics.error()
                 exportFeedback = DownloadArchiveExportFeedback(title: "导出失败", message: error.localizedDescription)
             }
-            exportingRecordID = nil
+            exportingRecordTitle = nil
         }
     }
 
     private func preparePDFExport(for record: DownloadRecord) {
-        guard exportingRecordID == nil else { return }
-        exportingRecordID = record.id
+        guard exportingRecordTitle == nil else { return }
+        exportingRecordTitle = record.item.title
 
         Task { @MainActor in
             do {
@@ -243,10 +473,15 @@ struct DownloadListPage: View {
                 pdfExportFileName = export.fileName
                 showsPDFExporter = true
             } catch {
+                AppHaptics.error()
                 exportFeedback = DownloadArchiveExportFeedback(title: "导出失败", message: error.localizedDescription)
             }
-            exportingRecordID = nil
+            exportingRecordTitle = nil
         }
+    }
+
+    private var trimmedSearchText: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func refreshDisplayRecords() {
@@ -265,6 +500,16 @@ struct DownloadListPage: View {
             records = records.filter { $0.chapters.count < max($0.totalChapterCount, 1) }
         }
 
+        let query = trimmedSearchText
+        if !query.isEmpty {
+            records = records.filter { record in
+                record.item.title.localizedCaseInsensitiveContains(query)
+                    || record.item.subtitle.localizedCaseInsensitiveContains(query)
+                    || record.item.platformTitle.localizedCaseInsensitiveContains(query)
+                    || record.item.tags.contains { $0.localizedCaseInsensitiveContains(query) }
+            }
+        }
+
         records.sort { lhs, rhs in
             switch sortDirection {
             case .ascending:
@@ -277,6 +522,16 @@ struct DownloadListPage: View {
         if displayRecords != records {
             displayRecords = records
         }
+
+        #if os(iOS)
+        if !selectedRecordIDs.isEmpty {
+            let validIDs = Set(records.map(\.id))
+            selectedRecordIDs.formIntersection(validIDs)
+        }
+        if records.isEmpty, isEditingDownloads {
+            isEditingDownloads = false
+        }
+        #endif
     }
 
     private func isOrdered(_ lhs: DownloadRecord, before rhs: DownloadRecord) -> Bool {
@@ -310,17 +565,129 @@ struct DownloadListPage: View {
     }
 
     private var emptyTitle: String {
-        hasActiveFilters ? "没有匹配的下载" : "暂无已下载"
+        if !trimmedSearchText.isEmpty || hasActiveFilters {
+            return "没有匹配的下载"
+        }
+        return "暂无已下载"
     }
 
     private var emptyDescription: String {
+        if !trimmedSearchText.isEmpty {
+            return "换个关键词试试，或清空搜索条件。"
+        }
         if hasActiveFilters {
             return "调整右上角高级筛选后再试。"
         }
-        if downloadService.tasks.isEmpty {
+        if downloadTaskStore.tasks.isEmpty {
             return "在漫画详情页选择章节后会加入下载队列。"
         }
-        return "右上角下载队列中有 \(downloadService.tasks.count) 个任务。"
+        return "下载队列中有 \(downloadTaskStore.tasks.count) 个任务。"
+    }
+
+    private static let byteFormatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        return formatter
+    }()
+}
+
+private struct DownloadQueueSummaryBanner: View {
+    let tasks: [ComicDownloadTask]
+
+    private var downloadingTask: ComicDownloadTask? {
+        tasks.first { $0.status == .downloading }
+    }
+
+    private var failedCount: Int {
+        tasks.filter { $0.status == .failed }.count
+    }
+
+    private var activeCount: Int {
+        tasks.filter { $0.status == .downloading || $0.status == .queued }.count
+    }
+
+    private var pausedCount: Int {
+        tasks.filter { $0.status == .paused }.count
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: iconName)
+                    .foregroundStyle(iconColor)
+
+                Text(titleText)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+
+                Spacer()
+
+                if let task = downloadingTask, let percentage = task.progressPercentageText {
+                    Text(percentage)
+                        .font(.caption.monospacedDigit().weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+
+            if let task = downloadingTask {
+                Text("\(task.item.title) · \(task.statusText)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                ProgressView(value: task.progress)
+                    .tint(task.item.accentColor)
+            } else {
+                Text(subtitleText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+    }
+
+    private var iconName: String {
+        if failedCount > 0 && activeCount == 0 {
+            return "exclamationmark.triangle.fill"
+        }
+        if activeCount > 0 {
+            return "arrow.down.circle.fill"
+        }
+        return "pause.circle.fill"
+    }
+
+    private var iconColor: Color {
+        if failedCount > 0 && activeCount == 0 {
+            return .red
+        }
+        if activeCount > 0 {
+            return .accentColor
+        }
+        return .orange
+    }
+
+    private var titleText: String {
+        if activeCount > 0 {
+            return "下载队列进行中（\(activeCount)）"
+        }
+        if failedCount > 0 {
+            return "有 \(failedCount) 个下载任务失败"
+        }
+        return "下载队列已暂停（\(pausedCount)）"
+    }
+
+    private var subtitleText: String {
+        var parts: [String] = ["共 \(tasks.count) 个任务"]
+        if pausedCount > 0 { parts.append("已暂停 \(pausedCount)") }
+        if failedCount > 0 { parts.append("失败 \(failedCount)") }
+        parts.append("轻点管理队列")
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -373,104 +740,6 @@ private struct DownloadArchiveExportFeedback: Identifiable {
     let id = UUID()
     let title: String
     let message: String
-}
-
-private struct DownloadQueueSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var downloadService: DownloadService
-    @EnvironmentObject private var downloadTaskStore: DownloadTaskStore
-    @State private var showsClearQueueConfirmation = false
-
-    var body: some View {
-        PicaxNavigationContainer {
-            List {
-                if downloadTaskStore.tasks.isEmpty {
-                    ContentUnavailableView("暂无下载任务", systemImage: "tray", description: Text("新任务会从漫画详情页加入"))
-                        .listRowBackground(Color.clear)
-                } else {
-                    Section {
-                        ForEach(downloadTaskStore.tasks) { task in
-                            DownloadTaskRow(task: task)
-                                .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                                    if task.status == .paused {
-                                        Button {
-                                            downloadService.resume(task)
-                                        } label: {
-                                            Label("继续", systemImage: "play.fill")
-                                        }
-                                        .tint(.green)
-                                    } else if task.status == .queued || task.status == .downloading {
-                                        Button {
-                                            downloadService.pause(task)
-                                        } label: {
-                                            Label("暂停", systemImage: "pause.fill")
-                                        }
-                                        .tint(.orange)
-                                    }
-
-                                    Button {
-                                        downloadService.prioritize(task)
-                                    } label: {
-                                        Label("优先", systemImage: "arrow.up.to.line")
-                                    }
-                                    .tint(.blue)
-                                }
-                                .swipeActions(edge: .trailing) {
-                                    Button(role: .destructive) {
-                                        downloadService.removeTask(task)
-                                    } label: {
-                                        Label("移除", systemImage: "trash")
-                                    }
-
-                                    if task.status == .failed {
-                                        Button {
-                                            downloadService.retry(task)
-                                        } label: {
-                                            Label("重试", systemImage: "arrow.clockwise")
-                                        }
-                                        .tint(.blue)
-                                    }
-                                }
-                        }
-                    } footer: {
-                        Text("右滑可以暂停、继续或优先下载；左滑可以移除任务，失败任务可以重试。")
-                    }
-                }
-            }
-            .picaxInsetGroupedListStyle()
-            .background(AppColor.groupedBackground)
-            .picaxSensitiveImageContent(!downloadTaskStore.tasks.isEmpty)
-            .navigationTitle("下载队列")
-            .picaxNavigationBarTitleDisplayModeInline()
-            .toolbar {
-                ToolbarItemGroup(placement: .picaxTopBarTrailing) {
-                    if !downloadTaskStore.tasks.isEmpty {
-                        Button(role: .destructive) {
-                            showsClearQueueConfirmation = true
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                        .accessibilityLabel("清空下载队列")
-                    }
-
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .accessibilityLabel("关闭")
-                }
-            }
-            .alert("清空下载队列？", isPresented: $showsClearQueueConfirmation) {
-                Button("清空队列", role: .destructive) {
-                    downloadService.clearTasks()
-                }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("此操作会移除所有等待中、下载中、暂停和失败的下载任务，不会删除已经下载完成的漫画文件。")
-            }
-        }
-    }
 }
 
 private struct DownloadAdvancedFilterSheet: View {
@@ -548,46 +817,6 @@ private struct DownloadAdvancedFilterSheet: View {
         completionFilter = .all
         sortOption = .updatedAt
         sortDirection = .descending
-    }
-}
-
-private struct DownloadTaskRow: View {
-    let task: ComicDownloadTask
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            ComicCoverView(url: task.item.coverURL, accentColor: task.item.accentColor, width: 58, height: 78)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(task.item.title)
-                    .font(.headline)
-                    .lineLimit(2)
-
-                Text(task.statusText)
-                    .font(.caption)
-                    .foregroundStyle(statusColor)
-                    .lineLimit(2)
-
-                ProgressView(value: task.progress)
-                    .tint(task.item.accentColor)
-
-                Text(task.chapterCountText)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.vertical, 4)
-    }
-
-    private var statusColor: Color {
-        switch task.status {
-        case .failed:
-            .red
-        case .paused:
-            .orange
-        case .queued, .downloading:
-            .secondary
-        }
     }
 }
 

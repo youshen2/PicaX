@@ -78,6 +78,37 @@ struct DownloadSelectionSheet: View {
             .navigationTitle("下载漫画")
             .picaxNavigationBarTitleDisplayModeInline()
             .toolbar {
+                ToolbarItem(placement: .picaxTopBarLeading) {
+                    if currentTask == nil, currentAvailableIndexes.count > 1 {
+                        Menu {
+                            Button {
+                                AppHaptics.selection()
+                                selectedIndexes = currentAvailableIndexes
+                            } label: {
+                                Label("全选未下载（\(currentAvailableIndexes.count)）", systemImage: "checkmark.circle")
+                            }
+                            .disabled(selectedIndexes == currentAvailableIndexes)
+
+                            Button {
+                                AppHaptics.selection()
+                                selectedIndexes = currentAvailableIndexes.subtracting(selectedIndexes)
+                            } label: {
+                                Label("反选", systemImage: "arrow.triangle.2.circlepath")
+                            }
+
+                            Button(role: .destructive) {
+                                AppHaptics.selection()
+                                selectedIndexes.removeAll()
+                            } label: {
+                                Label("清空选择", systemImage: "xmark.circle")
+                            }
+                            .disabled(selectedIndexes.isEmpty)
+                        } label: {
+                            Label("批量选择", systemImage: "checklist")
+                        }
+                    }
+                }
+
                 ToolbarItem(placement: .picaxTopBarTrailing) {
                     Button {
                         dismiss()
@@ -131,6 +162,7 @@ struct DownloadSelectionSheet: View {
 
     private func toggle(_ index: Int) {
         guard activeTask == nil, availableIndexes.contains(index) else { return }
+        AppHaptics.selection()
         if selectedIndexes.contains(index) {
             selectedIndexes.remove(index)
         } else {
@@ -146,8 +178,10 @@ struct DownloadSelectionSheet: View {
         )
         switch result {
         case .queued:
+            AppHaptics.success()
             dismiss()
         default:
+            AppHaptics.warning()
             message = result.message
         }
     }
