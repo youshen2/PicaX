@@ -18,8 +18,8 @@ struct ChapterListSheet: View {
                     .navigationTitle("章节")
                     .picaxNavigationBarTitleDisplayModeInline()
                     .toolbar {
-                        if let currentChapterIndex, chapters.indices.contains(currentChapterIndex) {
-                            ToolbarItem(placement: .picaxTopBarLeading) {
+                        ToolbarItem(placement: .picaxTopBarLeading) {
+                            if let currentChapterIndex, chapters.indices.contains(currentChapterIndex) {
                                 Button {
                                     AppHaptics.selection()
                                     withAnimation(.easeInOut(duration: 0.25)) {

@@ -3,31 +3,35 @@ import SwiftUI
 struct CategoriesPage: View {
     @EnvironmentObject private var platformAccounts: PlatformAccountService
     @StateObject private var viewModel = CategoriesViewModel(service: ComicContentService())
+    @AppStorage(ExploreSettingsKey.categoriesLastSelectedPlatform) private var lastSelectedPlatformID = ComicPlatform.picacg.rawValue
     @State private var selectedPlatform: ComicPlatform = .picacg
+    @State private var didInitializePlatform = false
 
     var body: some View {
         List {
             Section {
                 Picker("平台", selection: $selectedPlatform) {
                     ForEach(ComicPlatform.onlinePlatforms) { platform in
-                        Text(platform.title)
+                        Label(platform.title, systemImage: platform.systemImage)
                             .tag(platform)
                     }
                 }
-                .pickerStyle(.menu)
+                .picaxPlatformPickerStyle()
+            } header: {
+                Text("平台")
             }
 
             switch viewModel.state {
             case .idle, .loading:
                 CategoryLoadingSection()
-            case .loaded(let items, let visibleCount):
+            case .loaded(let items, _):
                 if items.isEmpty {
                     Section {
                         ContentUnavailableView("暂无分类", systemImage: "square.grid.2x2")
                             .listRowBackground(Color.clear)
                     }
                 } else {
-                    ForEach(groupedItems(items: Array(items.prefix(visibleCount)))) { group in
+                    ForEach(viewModel.groupedDisplayItems) { group in
                         Section(group.title) {
                             ForEach(group.items) { item in
                                 NavigationLink {
@@ -62,6 +66,7 @@ struct CategoriesPage: View {
                         Button("重试") {
                             Task { await loadCategories(force: true) }
                         }
+                        .buttonStyle(.borderedProminent)
                     }
                     .listRowBackground(Color.clear)
                 }
@@ -70,6 +75,20 @@ struct CategoriesPage: View {
         .picaxInsetGroupedListStyle()
         .background(AppColor.groupedBackground)
         .navigationTitle("分类")
+        .refreshable {
+            await loadCategories(force: true)
+        }
+        .onAppear {
+            guard !didInitializePlatform else { return }
+            if let saved = ComicPlatform(rawValue: lastSelectedPlatformID),
+               ComicPlatform.onlinePlatforms.contains(saved) {
+                selectedPlatform = saved
+            }
+            didInitializePlatform = true
+        }
+        .picaxOnChange(of: selectedPlatform) { _, newValue in
+            lastSelectedPlatformID = newValue.rawValue
+        }
         .task(id: selectedPlatform) {
             await loadCategories()
         }
@@ -90,24 +109,4 @@ struct CategoriesPage: View {
         }
         return String(item.query.dropFirst(categoryPrefix.count))
     }
-
-    private func groupedItems(items: [ComicCategoryItem]) -> [CategoryDisplayGroup] {
-        var groups = [CategoryDisplayGroup]()
-        for item in items {
-            let title = item.groupTitle ?? selectedPlatform.title
-            if let index = groups.firstIndex(where: { $0.title == title }) {
-                groups[index].items.append(item)
-            } else {
-                groups.append(CategoryDisplayGroup(title: title, items: [item]))
-            }
-        }
-        return groups
-    }
-}
-
-private struct CategoryDisplayGroup: Identifiable {
-    let title: String
-    var items: [ComicCategoryItem]
-
-    var id: String { title }
 }

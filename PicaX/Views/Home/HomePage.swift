@@ -116,22 +116,28 @@ struct HomePage: View {
         .picaxInsetGroupedListStyle()
         .background(AppColor.groupedBackground)
         .picaxSensitiveImageContent(containsVisibleCoverContent)
+        .refreshable {
+            followUpdates.reload()
+            if followUpdates.isEnabled, !followUpdates.isChecking {
+                followUpdates.checkNow(force: false)
+            }
+        }
     }
 
     private var containsVisibleCoverContent: Bool {
         if followUpdates.isEnabled, isFollowUpdatesExpanded, !followUpdates.updatedRecords.isEmpty {
             return true
         }
-        if showsHistorySection, !readingHistory.latest(limit: historyHomeLimit).isEmpty {
+        if showsHistorySection, historyHomeLimit > 0, !readingHistory.records.isEmpty {
             return true
         }
-        if showsReadLaterSection, !readLater.latest(limit: readLaterHomeLimit).isEmpty {
+        if showsReadLaterSection, readLaterHomeLimit > 0, !readLater.records.isEmpty {
             return true
         }
-        if showsReadingDurationSection, !readingDuration.latest(limit: readingDurationHomeLimit).isEmpty {
+        if showsReadingDurationSection, readingDurationHomeLimit > 0, !readingDuration.records.isEmpty {
             return true
         }
-        if showsDownloadSection, !downloadService.latest(limit: downloadHomeLimit).isEmpty {
+        if showsDownloadSection, downloadHomeLimit > 0, !downloadService.records.isEmpty {
             return true
         }
         return false

@@ -95,20 +95,37 @@ private struct HistoryCardItem: View {
 private struct ReadingHistoryListPage: View {
     @EnvironmentObject private var readingHistory: ReadingHistoryService
     let service: ComicContentService
+    @State private var searchText = ""
+    @State private var showsClearConfirmation = false
+
+    private var displayedRecords: [ReadingHistoryRecord] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return readingHistory.records }
+        return readingHistory.records.filter { record in
+            record.item.title.localizedCaseInsensitiveContains(query)
+                || record.item.subtitle.localizedCaseInsensitiveContains(query)
+                || record.item.id.localizedCaseInsensitiveContains(query)
+                || record.item.platformTitle.localizedCaseInsensitiveContains(query)
+        }
+    }
 
     var body: some View {
         List {
             if readingHistory.records.isEmpty {
                 ContentUnavailableView("暂无历史记录", systemImage: "clock", description: Text("打开漫画详情后会记录到这里"))
                     .listRowBackground(Color.clear)
+            } else if displayedRecords.isEmpty {
+                ContentUnavailableView("没有匹配记录", systemImage: "magnifyingglass", description: Text("换个关键词再试"))
+                    .listRowBackground(Color.clear)
             } else {
                 Section {
-                    ForEach(readingHistory.records) { record in
+                    ForEach(displayedRecords) { record in
                         ComicDetailNavigationLink(item: record.item, service: service) {
                             ReadingHistoryRow(record: record)
                         }
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) {
+                                AppHaptics.warning()
                                 readingHistory.remove(record)
                             } label: {
                                 Label("删除", systemImage: "trash")
@@ -116,7 +133,7 @@ private struct ReadingHistoryListPage: View {
                         }
                     }
                 } footer: {
-                    Text("左滑可删除单条记录。")
+                    Text("共 \(displayedRecords.count) 条 · 左滑可删除单条记录。")
                 }
             }
         }
@@ -124,6 +141,28 @@ private struct ReadingHistoryListPage: View {
         .background(AppColor.groupedBackground)
         .picaxSensitiveImageContent(!readingHistory.records.isEmpty)
         .navigationTitle("历史记录")
+        .searchable(text: $searchText, placement: .picaxNavigationSearch, prompt: "搜索历史记录")
+        .toolbar {
+            ToolbarItem(placement: .picaxTopBarTrailing) {
+                if !readingHistory.records.isEmpty {
+                    Button(role: .destructive) {
+                        showsClearConfirmation = true
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .accessibilityLabel("清空历史记录")
+                }
+            }
+        }
+        .alert("清空全部历史记录？", isPresented: $showsClearConfirmation) {
+            Button("清空", role: .destructive) {
+                AppHaptics.warning()
+                readingHistory.clear()
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("此操作会清除所有阅读历史和进度记录，无法恢复。")
+        }
     }
 }
 
@@ -140,10 +179,12 @@ private struct ReadingHistoryRow: View {
                     .foregroundStyle(.primary)
                     .lineLimit(2)
 
-                Text(record.item.subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if !record.item.subtitle.isEmpty {
+                    Text(record.item.subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
 
                 Text("\(record.item.platformTitle) · 编号 \(record.item.id)")
                     .font(.caption)

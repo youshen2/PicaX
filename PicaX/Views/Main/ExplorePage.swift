@@ -2,9 +2,9 @@ import Combine
 import SwiftUI
 
 struct ExplorePage: View {
-    @AppStorage("settings.explore.defaultPlatform") private var defaultPlatformID = ComicPlatform.picacg.rawValue
-    @AppStorage("settings.explore.rememberSelectedPlatform") private var rememberSelectedPlatform = true
-    @AppStorage("settings.explore.lastSelectedPlatform") private var lastSelectedPlatformID = ComicPlatform.picacg.rawValue
+    @AppStorage(ExploreSettingsKey.defaultPlatform) private var defaultPlatformID = ComicPlatform.picacg.rawValue
+    @AppStorage(ExploreSettingsKey.rememberSelectedPlatform) private var rememberSelectedPlatform = true
+    @AppStorage(ExploreSettingsKey.lastSelectedPlatform) private var lastSelectedPlatformID = ComicPlatform.picacg.rawValue
     @State private var selectedPlatform: ComicPlatform = .picacg
     @State private var didInitializePlatform = false
 
@@ -43,19 +43,19 @@ struct ExplorePage: View {
             selectedPlatform = initialPlatform
             didInitializePlatform = true
         }
-        .onChange(of: selectedPlatform) { newValue in
+        .picaxOnChange(of: selectedPlatform) { _, newValue in
             if rememberSelectedPlatform {
                 lastSelectedPlatformID = newValue.rawValue
             }
         }
-        .onChange(of: rememberSelectedPlatform) { newValue in
+        .picaxOnChange(of: rememberSelectedPlatform) { _, newValue in
             if newValue {
                 lastSelectedPlatformID = selectedPlatform.rawValue
             } else {
                 selectedPlatform = defaultPlatform
             }
         }
-        .onChange(of: defaultPlatformID) { _ in
+        .picaxOnChange(of: defaultPlatformID) { _, _ in
             if !rememberSelectedPlatform {
                 selectedPlatform = defaultPlatform
             }
@@ -163,7 +163,9 @@ private struct ExploreEntryPage: View {
         .picaxNavigationBarTitleDisplayModeInline()
         .picaxHidesTabBar()
         .toolbar {
-            ToolbarItem(placement: .picaxTopBarTrailing) {
+            ToolbarItemGroup(placement: .picaxTopBarTrailing) {
+                ComicListLayoutToggleButton()
+
                 Button {
                     Task {
                         await load(force: true)
@@ -193,6 +195,7 @@ private struct ExploreEntryPage: View {
             service: service,
             isLoadingMore: viewModel.isLoadingMore,
             hasMore: viewModel.hasMore,
+            loadMoreError: viewModel.loadMoreError,
             loadMore: {
                 Task {
                     await loadMore()
@@ -210,6 +213,7 @@ private final class ExploreEntryViewModel: ObservableObject {
     @Published private(set) var state: ExploreLoadState = .idle
     @Published private(set) var isLoadingMore = false
     @Published private(set) var hasMore = false
+    @Published private(set) var loadMoreError: String?
 
     private let platform: ComicPlatform
     private let entry: ComicExploreEntry
@@ -236,6 +240,7 @@ private final class ExploreEntryViewModel: ObservableObject {
             state = .loading
         }
         isLoadingMore = false
+        loadMoreError = nil
         do {
             let items = try await service.loadExplore(platform: platform, entry: entry, account: account, page: 1)
             let nextLoadedIDs = try await ComicListBackgroundProcessing.loadedIDs(from: items, identity: .id)
@@ -259,6 +264,7 @@ private final class ExploreEntryViewModel: ObservableObject {
         }
 
         isLoadingMore = true
+        loadMoreError = nil
         defer { isLoadingMore = false }
 
         do {
@@ -277,7 +283,7 @@ private final class ExploreEntryViewModel: ObservableObject {
         } catch where error.isTaskCancellation {
             return
         } catch {
-            hasMore = false
+            loadMoreError = error.localizedDescription
         }
     }
 }

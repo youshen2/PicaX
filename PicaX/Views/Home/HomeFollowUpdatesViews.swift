@@ -91,8 +91,18 @@ struct FollowUpdatesPage: View {
             } else {
                 ForEach(followUpdates.updatedRecords) { record in
                     comicLink(record)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button {
+                                AppHaptics.selection()
+                                followUpdates.markAsRead(item: record.item)
+                            } label: {
+                                Label("已读", systemImage: "checkmark")
+                            }
+                            .tint(.blue)
+                        }
                 }
                 Button("全部标记为已读") {
+                    AppHaptics.success()
                     followUpdates.markAllAsRead()
                 }
             }

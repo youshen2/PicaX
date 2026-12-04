@@ -115,10 +115,12 @@ private struct ReadingDurationCardItem: View {
                     .foregroundStyle(.primary)
                     .lineLimit(2)
 
-                Text(record.item.subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if !record.item.subtitle.isEmpty {
+                    Text(record.item.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
 
                 HStack(spacing: 6) {
                     Label(record.durationText(for: todayKey), systemImage: "timer")
@@ -285,10 +287,12 @@ private struct ReadingDurationComicSummaryRow: View {
                     .foregroundStyle(.primary)
                     .lineLimit(2)
 
-                Text(record.item.subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if !record.item.subtitle.isEmpty {
+                    Text(record.item.subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
 
                 Text(record.item.platformTitle)
                     .font(.caption.weight(.medium))
@@ -379,10 +383,12 @@ private struct ReadingDurationRow: View {
                     .foregroundStyle(.primary)
                     .lineLimit(2)
 
-                Text(record.item.subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if !record.item.subtitle.isEmpty {
+                    Text(record.item.subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
 
                 Text("今日 \(record.durationText(for: todayKey)) · 累计 \(record.totalDurationText)")
                     .font(.caption.weight(.medium))

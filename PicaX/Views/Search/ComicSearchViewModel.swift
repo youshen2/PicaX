@@ -157,6 +157,8 @@ final class ComicSearchViewModel: ObservableObject {
                 }
             }
             for _ in 0..<min(6, indices.count) { enqueueNext() }
+            var lastPublishedAt: Date?
+            var hasPendingPublish = false
             for await response in group {
                 guard generation == requestGeneration, !Task.isCancelled else { group.cancelAll(); return }
                 let index = response.index
@@ -165,14 +167,28 @@ final class ComicSearchViewModel: ObservableObject {
                     currentPages[request.id] = request.page
                     requestHasMore[request.id] = !items.isEmpty
                     requests[index].status = .loaded(items.count)
+                    var appendedAny = false
                     for item in items where loadedIDs.insert(item.readingHistoryID).inserted {
                         comics.append(item)
+                        appendedAny = true
                     }
-                    state = .loaded(comics)
+                    if appendedAny || lastPublishedAt == nil {
+                        let now = Date()
+                        if lastPublishedAt == nil || now.timeIntervalSince(lastPublishedAt!) >= 0.12 {
+                            state = .loaded(comics)
+                            lastPublishedAt = now
+                            hasPendingPublish = false
+                        } else {
+                            hasPendingPublish = true
+                        }
+                    }
                 } else {
                     requests[index].status = .failed(response.error ?? "搜索失败")
                 }
                 enqueueNext()
+            }
+            if hasPendingPublish, generation == requestGeneration, !Task.isCancelled {
+                state = .loaded(comics)
             }
         }
         guard generation == requestGeneration, !Task.isCancelled else { return }

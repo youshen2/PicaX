@@ -14,20 +14,15 @@ struct CategoryListRow: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
 
-                Text(item.subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if !item.subtitle.isEmpty {
+                    Text(item.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
 
-            Spacer(minLength: 12)
-
-            Text(item.platform.title)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(item.platform.accentColor)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(item.platform.accentColor.opacity(0.12), in: Capsule())
+            Spacer(minLength: 8)
         }
         .padding(.vertical, 4)
     }

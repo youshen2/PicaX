@@ -6,7 +6,18 @@ struct MainTabView: View {
         case search
     }
 
-    @State private var selectedTab: Selection = .app(.home)
+    @EnvironmentObject private var followUpdates: FollowUpdatesService
+    @State private var selectedTab: Selection
+
+    init() {
+        let savedTabRaw = UserDefaults.standard.string(forKey: AppBehaviorSettingsKey.defaultLaunchTab) ?? ""
+        let initialTab = AppTab(rawValue: savedTabRaw) ?? .home
+        _selectedTab = State(initialValue: .app(initialTab))
+    }
+
+    private var homeBadgeCount: Int {
+        followUpdates.isEnabled ? followUpdates.updatedCount : 0
+    }
 
     @ViewBuilder
     var body: some View {
@@ -33,6 +44,7 @@ struct MainTabView: View {
                 ) {
                     tabNavigationContainer(for: tab, includesSearchButton: false)
                 }
+                .badge(tab == .home ? homeBadgeCount : 0)
             }
 
             Tab("搜索", systemImage: "magnifyingglass", value: Selection.search, role: .search) {
@@ -55,6 +67,7 @@ struct MainTabView: View {
                             systemImage: selectedTab == .app(tab) ? tab.selectedSystemImage : tab.systemImage
                         )
                     }
+                    .badge(tab == .home ? homeBadgeCount : 0)
                     .tag(Selection.app(tab))
             }
         }

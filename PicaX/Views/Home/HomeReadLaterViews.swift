@@ -293,10 +293,12 @@ private struct ReadLaterRow: View {
                     .foregroundStyle(.primary)
                     .lineLimit(2)
 
-                Text(record.item.subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if !record.item.subtitle.isEmpty {
+                    Text(record.item.subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
 
                 Text("\(record.item.platformTitle) · 编号 \(record.item.id)")
                     .font(.caption)

@@ -94,6 +94,14 @@ enum AppBehaviorSettingsKey {
     static let checksUpdatesOnLaunch = "settings.appBehavior.checksUpdatesOnLaunch"
     static let marksImageContentAsSensitive = "settings.appBehavior.marksImageContentAsSensitive"
     static let hapticsEnabled = "settings.appBehavior.hapticsEnabled"
+    static let defaultLaunchTab = "settings.appBehavior.defaultLaunchTab"
+}
+
+enum ExploreSettingsKey {
+    static let defaultPlatform = "settings.explore.defaultPlatform"
+    static let rememberSelectedPlatform = "settings.explore.rememberSelectedPlatform"
+    static let lastSelectedPlatform = "settings.explore.lastSelectedPlatform"
+    static let categoriesLastSelectedPlatform = "settings.categories.lastSelectedPlatform"
 }
 
 enum AppRecommendationSettingsKey {

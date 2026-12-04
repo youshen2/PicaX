@@ -216,6 +216,9 @@ struct ComicSearchPage: View {
                             }
                         }
                     )
+                    .refreshable {
+                        await search(force: true, recordsHistory: false)
+                    }
                 }
             case .failed(let message):
                 ContentUnavailableView {
@@ -885,12 +888,16 @@ struct ComicTagComicsPage: View {
                         service: service,
                         isLoadingMore: viewModel.isLoadingMore,
                         hasMore: viewModel.hasMore,
+                        loadMoreError: viewModel.loadMoreError,
                         loadMore: {
                             Task {
                                 await loadMore()
                             }
                         }
                     )
+                    .refreshable {
+                        await load(force: true)
+                    }
                 }
             case .failed(let message):
                 ContentUnavailableView {
@@ -909,7 +916,9 @@ struct ComicTagComicsPage: View {
         .picaxNavigationBarTitleDisplayModeInline()
         .picaxHidesTabBar()
         .toolbar {
-            ToolbarItem(placement: .picaxTopBarTrailing) {
+            ToolbarItemGroup(placement: .picaxTopBarTrailing) {
+                ComicListLayoutToggleButton()
+
                 Button {
                     Task {
                         await load(force: true)
@@ -939,6 +948,7 @@ private final class ComicTagComicsViewModel: ObservableObject {
     @Published private(set) var state: ComicTagComicsLoadState = .idle
     @Published private(set) var isLoadingMore = false
     @Published private(set) var hasMore = false
+    @Published private(set) var loadMoreError: String?
 
     private let tag: ComicTagReference
     private let service: ComicContentService
@@ -955,11 +965,15 @@ private final class ComicTagComicsViewModel: ObservableObject {
             return
         }
 
-        state = .loading
-        currentPage = 0
-        loadedIDs.removeAll()
-        hasMore = false
+        let showsLoading: Bool
+        if case .loaded = state {
+            showsLoading = false
+        } else {
+            showsLoading = true
+            state = .loading
+        }
         isLoadingMore = false
+        loadMoreError = nil
         do {
             let comics = try await service.loadTagComics(tag: tag, account: account, page: 1)
             let nextLoadedIDs = try await ComicListBackgroundProcessing.loadedIDs(from: comics, identity: .id)
@@ -970,7 +984,9 @@ private final class ComicTagComicsViewModel: ObservableObject {
         } catch where error.isTaskCancellation {
             return
         } catch {
-            state = .failed(error.localizedDescription)
+            if showsLoading {
+                state = .failed(error.localizedDescription)
+            }
         }
     }
 
@@ -980,6 +996,7 @@ private final class ComicTagComicsViewModel: ObservableObject {
         }
 
         isLoadingMore = true
+        loadMoreError = nil
         defer { isLoadingMore = false }
 
         do {
@@ -998,7 +1015,7 @@ private final class ComicTagComicsViewModel: ObservableObject {
         } catch where error.isTaskCancellation {
             return
         } catch {
-            hasMore = false
+            loadMoreError = error.localizedDescription
         }
     }
 }

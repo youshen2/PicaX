@@ -6,6 +6,7 @@ struct SavedSearchesSheet: View {
     let current: SearchHistoryRecord
     let onSelect: (SearchHistoryRecord) -> Void
     @State private var name = ""
+    @State private var editingRecord: SavedComicSearch?
 
     private var sortedRecords: [SavedComicSearch] {
         store.records.sorted { $0.isPinned && !$1.isPinned }
@@ -19,41 +20,75 @@ struct SavedSearchesSheet: View {
                     Text(current.keyword.isEmpty ? "先输入搜索关键词" : current.keyword)
                         .foregroundStyle(.secondary)
                     Button("保存") {
+                        AppHaptics.success()
                         store.put(SavedComicSearch(name: name.trimmingCharacters(in: .whitespacesAndNewlines), search: current))
                         name = ""
                     }
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || current.keyword.isEmpty)
                 }
-                Section("常用搜索") {
-                    ForEach(sortedRecords) { record in
-                        NavigationLink {
-                            SavedSearchEditor(record: record, store: store) {
-                                onSelect($0)
-                                dismiss()
+                Section {
+                    if sortedRecords.isEmpty {
+                        ContentUnavailableView("暂无常用搜索", systemImage: "bookmark", description: Text("保存高频搜索条件后可一键直达"))
+                            .listRowBackground(Color.clear)
+                    } else {
+                        ForEach(sortedRecords) { record in
+                            HStack(spacing: 10) {
+                                Button {
+                                    AppHaptics.selection()
+                                    onSelect(record.search)
+                                    dismiss()
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Label(record.name, systemImage: record.isPinned ? "pin.fill" : "magnifyingglass")
+                                            .foregroundStyle(.primary)
+                                        Text("\(record.search.keyword) · \(record.search.target.title)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    editingRecord = record
+                                } label: {
+                                    Image(systemName: "info.circle")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("编辑常用搜索")
                             }
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Label(record.name, systemImage: record.isPinned ? "pin.fill" : "magnifyingglass")
-                                Text("\(record.search.keyword) · \(record.search.target.title)")
-                                    .font(.caption).foregroundStyle(.secondary)
+                            .swipeActions(edge: .leading) {
+                                Button(record.isPinned ? "取消置顶" : "置顶") {
+                                    AppHaptics.selection()
+                                    var updated = record
+                                    updated.isPinned.toggle()
+                                    store.put(updated)
+                                }.tint(.orange)
                             }
                         }
-                        .swipeActions(edge: .leading) {
-                            Button(record.isPinned ? "取消置顶" : "置顶") {
-                                var updated = record
-                                updated.isPinned.toggle()
-                                store.put(updated)
-                            }.tint(.orange)
+                        .onDelete { offsets in
+                            let records = sortedRecords
+                            for index in offsets { store.remove(records[index]) }
                         }
                     }
-                    .onDelete { offsets in
-                        let records = sortedRecords
-                        for index in offsets { store.remove(records[index]) }
+                } header: {
+                    Text("常用搜索")
+                } footer: {
+                    if !sortedRecords.isEmpty {
+                        Text("轻点直接执行搜索，点右侧图标编辑名称或置顶。")
                     }
                 }
             }
             .navigationTitle("常用搜索")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+            .picaxNavigationDestination(item: $editingRecord) { record in
+                SavedSearchEditor(record: record, store: store) {
+                    onSelect($0)
+                    dismiss()
+                }
+            }
         }
         .onAppear { name = current.keyword }
     }
