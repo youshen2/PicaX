@@ -286,8 +286,8 @@ struct ReaderChapterPickerSheet: View {
                 .navigationTitle(selectedTab.title(hasReadingList: listContext != nil))
                 .toolbar {
                     #if os(iOS)
-                    if selectedTab == .readingList, let listContext, !listContext.entries.isEmpty {
-                        ToolbarItem(placement: .picaxTopBarLeading) {
+                    ToolbarItem(placement: .picaxTopBarLeading) {
+                        if selectedTab == .readingList, let listContext, !listContext.entries.isEmpty {
                             EditButton()
                         }
                     }

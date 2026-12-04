@@ -21,6 +21,10 @@ final class ReaderViewportScrollPosition<PageID: Hashable> {
     private var lastAdjustedFrame: CGRect?
     private var hasRequestedPage = false
 
+    // Avoid Swift 6.3.3's Release optimizer crash in synthesized generic deinitializers.
+    // Cleanup only releases stored properties and needs no actor-isolated work.
+    nonisolated deinit {}
+
     var isRestoring: Bool { pendingAnchor != nil }
 
     func cancelRestoration() {
