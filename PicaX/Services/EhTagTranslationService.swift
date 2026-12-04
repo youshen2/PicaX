@@ -5,22 +5,23 @@ struct EhTagSuggestion: Identifiable, Hashable, Sendable {
     let namespaceTitle: String
     let tag: String
     let translatedTitle: String
+    let displayTitle: String
     fileprivate let normalizedTag: String
     fileprivate let normalizedLastTagWord: String
     fileprivate let normalizedTranslatedTitle: String
 
     nonisolated init(namespace: String, namespaceTitle: String, tag: String, translatedTitle: String) {
         let normalizedTag = EhTagTranslationService.normalizedTag(tag)
-        let displayTitle = MarkdownImageTagContent(translatedTitle).plainText
+        let plainDisplay = MarkdownImageTagContent(translatedTitle).plainText
+        let resolvedDisplayTitle = plainDisplay.isEmpty ? translatedTitle : plainDisplay
         self.namespace = namespace
         self.namespaceTitle = namespaceTitle
         self.tag = tag
         self.translatedTitle = translatedTitle
+        self.displayTitle = resolvedDisplayTitle
         self.normalizedTag = normalizedTag
         self.normalizedLastTagWord = normalizedTag.split(separator: " ").last.map(String.init) ?? normalizedTag
-        self.normalizedTranslatedTitle = EhTagTranslationService.normalizedTag(
-            displayTitle.isEmpty ? translatedTitle : displayTitle
-        )
+        self.normalizedTranslatedTitle = EhTagTranslationService.normalizedTag(resolvedDisplayTitle)
     }
 
     var id: String { "\(namespace):\(tag)" }
@@ -28,11 +29,6 @@ struct EhTagSuggestion: Identifiable, Hashable, Sendable {
 
     var categoryQuery: String {
         query
-    }
-
-    var displayTitle: String {
-        let value = MarkdownImageTagContent(translatedTitle).plainText
-        return value.isEmpty ? translatedTitle : value
     }
 
     private var quotedTagIfNeeded: String {
@@ -420,7 +416,9 @@ enum EhTagTranslationService {
         UserDefaults.standard.set(version, forKey: EhTagTranslationSettingsKey.downloadedVersion)
         UserDefaults.standard.set(Date(), forKey: EhTagTranslationSettingsKey.lastUpdatedAt)
         snapshotBox.replace(with: makeSnapshot(translations: applyingBundledRichTitles(to: translations)))
-        NotificationCenter.default.post(name: .picaxEhTagTranslationsDidChange, object: nil)
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .picaxEhTagTranslationsDidChange, object: nil)
+        }
     }
 
     nonisolated static func restoreBundledDatabase() throws {
@@ -430,7 +428,9 @@ enum EhTagTranslationService {
         UserDefaults.standard.removeObject(forKey: EhTagTranslationSettingsKey.downloadedVersion)
         UserDefaults.standard.removeObject(forKey: EhTagTranslationSettingsKey.lastUpdatedAt)
         snapshotBox.replace(with: makeSnapshot(translations: loadBundledTranslations()))
-        NotificationCenter.default.post(name: .picaxEhTagTranslationsDidChange, object: nil)
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .picaxEhTagTranslationsDidChange, object: nil)
+        }
     }
 
     private nonisolated static var downloadedDatabaseURL: URL {
@@ -460,13 +460,33 @@ enum EhTagTranslationService {
         return Snapshot(
             translations: translations,
             suggestionIndex: suggestionIndex,
-            suggestionBuckets: Dictionary(grouping: suggestionIndex) {
-                $0.normalizedTag.first.map(String.init) ?? ""
-            },
+            suggestionBuckets: buildSuggestionBuckets(from: suggestionIndex),
             searchNamespaceAliases: buildSearchNamespaceAliases(translations: translations),
             exactTranslatedTagsByNamespace: buildExactTranslatedTagsByNamespace(translations: translations),
             exactTranslatedSuggestionIndex: buildExactTranslatedSuggestionIndex(suggestionIndex: suggestionIndex)
         )
+    }
+
+    private nonisolated static func buildSuggestionBuckets(
+        from suggestionIndex: [EhTagSuggestion]
+    ) -> [String: [EhTagSuggestion]] {
+        var buckets: [String: [EhTagSuggestion]] = [:]
+        for suggestion in suggestionIndex {
+            var keys = Set<String>()
+            if let first = suggestion.normalizedTag.unicodeScalars.first, first.isASCII {
+                keys.insert(String(Character(first)))
+            }
+            if let lastWordFirst = suggestion.normalizedLastTagWord.unicodeScalars.first, lastWordFirst.isASCII {
+                keys.insert(String(Character(lastWordFirst)))
+            }
+            for scalar in suggestion.normalizedTranslatedTitle.unicodeScalars where scalar.isASCII && (scalar.properties.isAlphabetic || CharacterSet.decimalDigits.contains(scalar)) {
+                keys.insert(String(Character(scalar)))
+            }
+            for key in keys {
+                buckets[key, default: []].append(suggestion)
+            }
+        }
+        return buckets
     }
 
     private struct Snapshot: Sendable {
@@ -499,15 +519,23 @@ enum EhTagTranslationService {
         }
     }
 
+    private nonisolated static let htmlTagRegex = try? NSRegularExpression(pattern: #"<[^>]+>"#)
+
     private nonisolated static func htmlDecoded(_ value: String) -> String {
-        value
-            .replacingOccurrences(of: "&amp;", with: "&")
-            .replacingOccurrences(of: "&quot;", with: "\"")
-            .replacingOccurrences(of: "&#39;", with: "'")
-            .replacingOccurrences(of: "&lt;", with: "<")
-            .replacingOccurrences(of: "&gt;", with: ">")
-            .replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var result = value
+        if result.contains("&") {
+            result = result
+                .replacingOccurrences(of: "&amp;", with: "&")
+                .replacingOccurrences(of: "&quot;", with: "\"")
+                .replacingOccurrences(of: "&#39;", with: "'")
+                .replacingOccurrences(of: "&lt;", with: "<")
+                .replacingOccurrences(of: "&gt;", with: ">")
+        }
+        if result.contains("<"), let htmlTagRegex {
+            let range = NSRange(result.startIndex..., in: result)
+            result = htmlTagRegex.stringByReplacingMatches(in: result, range: range, withTemplate: "")
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 

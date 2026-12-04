@@ -30,6 +30,10 @@ final class PicaXSQLiteDatabase: Sendable {
                 try database.execute(sql: "PRAGMA foreign_keys = ON")
             }
             let queue = try DatabaseQueue(path: url.path, configuration: configuration)
+            try queue.writeWithoutTransaction { database in
+                try database.execute(sql: "PRAGMA journal_mode = WAL")
+                try database.execute(sql: "PRAGMA synchronous = NORMAL")
+            }
             try Self.migrator.migrate(queue)
             return .success(queue)
         } catch {
@@ -228,8 +232,35 @@ enum PicaXSQLiteStore {
         try loadValuesOrThrow("SELECT value FROM reading_history ORDER BY sort_date DESC")
     }
 
-    static func upsertReadingHistory(_ record: ReadingHistoryRecord) {
-        upsert(table: "reading_history", id: record.id, sortDate: record.viewedAt, value: record)
+    static func upsertReadingHistory(_ record: ReadingHistoryRecord, deletingIDs: Set<String> = []) {
+        guard let data = encoded(record) else { return }
+        if deletingIDs.isEmpty {
+            perform("upsert reading_history") {
+                try db.execute(
+                    """
+                    INSERT OR REPLACE INTO reading_history(id, sort_date, value)
+                    VALUES(?, ?, ?)
+                    """,
+                    bindings: [.text(record.id), .double(record.viewedAt.timeIntervalSince1970), .data(data)]
+                )
+            }
+            return
+        }
+
+        let sortedIDs = deletingIDs.sorted()
+        perform("upsert reading_history with trim") {
+            try db.write { database in
+                try execute(
+                    in: database,
+                    sql: """
+                    INSERT OR REPLACE INTO reading_history(id, sort_date, value)
+                    VALUES(?, ?, ?)
+                    """,
+                    bindings: [.text(record.id), .double(record.viewedAt.timeIntervalSince1970), .data(data)]
+                )
+                try delete(in: database, table: "reading_history", ids: sortedIDs)
+            }
+        }
     }
 
     static func replaceReadingHistory(_ records: [ReadingHistoryRecord]) {
@@ -240,6 +271,10 @@ enum PicaXSQLiteStore {
 
     static func deleteReadingHistory(id: String) {
         delete(table: "reading_history", id: id)
+    }
+
+    static func deleteReadingHistory(ids: Set<String>) {
+        delete(table: "reading_history", ids: ids)
     }
 
     static func clearReadingHistory() {
@@ -254,32 +289,62 @@ enum PicaXSQLiteStore {
         try loadValuesOrThrow("SELECT value FROM read_later ORDER BY sort_date DESC")
     }
 
-    static func upsertReadLater(_ record: ReadLaterRecord) {
-        upsert(table: "read_later", id: record.id, sortDate: record.addedAt, value: record)
-        NotificationCenter.default.post(name: .picaxReadLaterDidChange, object: nil)
+    static func upsertReadLater(
+        _ record: ReadLaterRecord,
+        deletingIDs: Set<String> = [],
+        notificationObject: AnyObject? = nil
+    ) {
+        guard let data = encoded(record) else { return }
+        if deletingIDs.isEmpty {
+            perform("upsert read_later") {
+                try db.execute(
+                    """
+                    INSERT OR REPLACE INTO read_later(id, sort_date, value)
+                    VALUES(?, ?, ?)
+                    """,
+                    bindings: [.text(record.id), .double(record.addedAt.timeIntervalSince1970), .data(data)]
+                )
+            }
+        } else {
+            let sortedIDs = deletingIDs.sorted()
+            perform("upsert read_later with trim") {
+                try db.write { database in
+                    try execute(
+                        in: database,
+                        sql: """
+                        INSERT OR REPLACE INTO read_later(id, sort_date, value)
+                        VALUES(?, ?, ?)
+                        """,
+                        bindings: [.text(record.id), .double(record.addedAt.timeIntervalSince1970), .data(data)]
+                    )
+                    try delete(in: database, table: "read_later", ids: sortedIDs)
+                }
+            }
+        }
+        NotificationCenter.default.post(name: .picaxReadLaterDidChange, object: notificationObject)
     }
 
-    static func replaceReadLater(_ records: [ReadLaterRecord]) {
+    static func replaceReadLater(_ records: [ReadLaterRecord], notificationObject: AnyObject? = nil) {
         replace(table: "read_later", values: records) { record in
             (record.id, record.addedAt)
         }
-        NotificationCenter.default.post(name: .picaxReadLaterDidChange, object: nil)
+        NotificationCenter.default.post(name: .picaxReadLaterDidChange, object: notificationObject)
     }
 
-    static func deleteReadLater(id: String) {
+    static func deleteReadLater(id: String, notificationObject: AnyObject? = nil) {
         delete(table: "read_later", id: id)
-        NotificationCenter.default.post(name: .picaxReadLaterDidChange, object: nil)
+        NotificationCenter.default.post(name: .picaxReadLaterDidChange, object: notificationObject)
     }
 
-    static func deleteReadLater(ids: Set<String>) {
+    static func deleteReadLater(ids: Set<String>, notificationObject: AnyObject? = nil) {
         guard !ids.isEmpty else { return }
         delete(table: "read_later", ids: ids)
-        NotificationCenter.default.post(name: .picaxReadLaterDidChange, object: nil)
+        NotificationCenter.default.post(name: .picaxReadLaterDidChange, object: notificationObject)
     }
 
-    static func clearReadLater() {
+    static func clearReadLater(notificationObject: AnyObject? = nil) {
         clear(table: "read_later")
-        NotificationCenter.default.post(name: .picaxReadLaterDidChange, object: nil)
+        NotificationCenter.default.post(name: .picaxReadLaterDidChange, object: notificationObject)
     }
 
     static func loadReadingDuration() -> [ReadingDurationRecord] {
@@ -472,15 +537,19 @@ enum PicaXSQLiteStore {
         let uniqueIDs = Array(Set(ids.filter { $0 > 0 })).sorted()
         guard !uniqueIDs.isEmpty else { return [:] }
 
-        let placeholders = Array(repeating: "?", count: uniqueIDs.count).joined(separator: ", ")
-        let records: [StoredNhentaiTagName] = loadValues(
-            "SELECT value FROM nhentai_tag_names WHERE id IN (\(placeholders))",
-            bindings: uniqueIDs.map { .text(String($0)) }
-        )
-        return records.reduce(into: [:]) { result, record in
-            guard record.id > 0, !record.name.isEmpty else { return }
-            result[record.id] = record
+        var result: [Int: StoredNhentaiTagName] = [:]
+        result.reserveCapacity(uniqueIDs.count)
+        for chunk in chunked(uniqueIDs, size: 500) {
+            let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+            let records: [StoredNhentaiTagName] = loadValues(
+                "SELECT value FROM nhentai_tag_names WHERE id IN (\(placeholders))",
+                bindings: chunk.map { .text(String($0)) }
+            )
+            for record in records where record.id > 0 && !record.name.isEmpty {
+                result[record.id] = record
+            }
         }
+        return result
     }
 
     nonisolated static func upsertNhentaiTagNames(_ records: [StoredNhentaiTagName]) {
@@ -490,10 +559,11 @@ enum PicaXSQLiteStore {
         }
         guard !latestByID.isEmpty else { return }
 
+        let encoder = JSONEncoder()
         perform("upsert nhentai tag names") {
             try db.write { database in
                 for record in latestByID.values.sorted(by: { $0.id < $1.id }) {
-                    let data = try encodedOrThrow(record)
+                    let data = try encoder.encode(record)
                     try execute(
                         in: database,
                         sql: """
@@ -555,13 +625,35 @@ enum PicaXSQLiteStore {
     private static func delete(table: String, ids: Set<String>) {
         let sortedIDs = ids.sorted()
         guard !sortedIDs.isEmpty else { return }
-        let placeholders = Array(repeating: "?", count: sortedIDs.count).joined(separator: ", ")
         perform("delete from \(table)") {
-            try db.execute(
-                "DELETE FROM \(table) WHERE id IN (\(placeholders))",
-                bindings: sortedIDs.map(SQLiteBinding.text)
+            try db.write { database in
+                try delete(in: database, table: table, ids: sortedIDs)
+            }
+        }
+    }
+
+    private nonisolated static func delete(in database: Database, table: String, ids: [String]) throws {
+        for chunk in chunked(ids, size: 500) {
+            let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
+            try execute(
+                in: database,
+                sql: "DELETE FROM \(table) WHERE id IN (\(placeholders))",
+                bindings: chunk.map(SQLiteBinding.text)
             )
         }
+    }
+
+    private nonisolated static func chunked<T>(_ items: [T], size: Int) -> [ArraySlice<T>] {
+        guard size > 0, !items.isEmpty else { return [] }
+        var chunks: [ArraySlice<T>] = []
+        chunks.reserveCapacity((items.count + size - 1) / size)
+        var start = items.startIndex
+        while start < items.endIndex {
+            let end = items.index(start, offsetBy: size, limitedBy: items.endIndex) ?? items.endIndex
+            chunks.append(items[start..<end])
+            start = end
+        }
+        return chunks
     }
 
     private static func clear(table: String) {
@@ -842,6 +934,7 @@ enum PicaXSQLiteStore {
         identity: (Value) -> (id: String, sortDate: Date)
     ) throws {
         try database.execute(sql: "DELETE FROM \(table)")
+        let encoder = JSONEncoder()
         for value in values {
             let row = identity(value)
             try execute(
@@ -853,7 +946,7 @@ enum PicaXSQLiteStore {
                 bindings: [
                     .text(row.id),
                     .double(row.sortDate.timeIntervalSince1970),
-                    .data(try encodedOrThrow(value))
+                    .data(try encoder.encode(value))
                 ]
             )
         }

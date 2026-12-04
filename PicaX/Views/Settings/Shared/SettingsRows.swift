@@ -33,7 +33,8 @@ struct IntegerSettingsInputRow: View {
                     .picaxKeyboardType(.numberPad)
                     .focused($isFocused)
                     .frame(width: 92)
-                    .onChange(of: text, perform: updateValue)
+                    .onChange(of: text, perform: filterDigits)
+                    .onSubmit(commitEditingValue)
 
                 if let unit {
                     Text(unit)
@@ -43,8 +44,21 @@ struct IntegerSettingsInputRow: View {
         } label: {
             Text(title)
         }
+        #if os(iOS)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                if isFocused {
+                    Spacer()
+                    Button("完成") {
+                        commitEditingValue()
+                        isFocused = false
+                    }
+                }
+            }
+        }
+        #endif
         .onAppear {
-            text = "\(value)"
+            text = "\(bounded(value))"
         }
         .onChange(of: value) { newValue in
             guard !isFocused else { return }
@@ -52,29 +66,35 @@ struct IntegerSettingsInputRow: View {
         }
         .onChange(of: isFocused) { focused in
             guard !focused else { return }
-
-            let nextValue = bounded(value)
-            if nextValue != value {
-                value = nextValue
+            commitEditingValue()
+        }
+        .onDisappear {
+            if isFocused {
+                commitEditingValue()
             }
-            text = "\(nextValue)"
         }
     }
 
-    private func updateValue(from newValue: String) {
+    private func filterDigits(from newValue: String) {
         let filtered = String(newValue.filter(\.isNumber))
         if filtered != newValue {
             text = filtered
             return
         }
+        if let upperBound, let parsed = Int(filtered), parsed > upperBound {
+            text = "\(upperBound)"
+        }
+    }
 
-        guard let rawValue = Int(filtered) else { return }
-        let nextValue = upperBound.map { min(rawValue, $0) } ?? rawValue
+    private func commitEditingValue() {
+        let parsed = Int(text) ?? value
+        let nextValue = bounded(parsed)
         if nextValue != value {
             value = nextValue
         }
-        if nextValue != rawValue {
-            text = "\(nextValue)"
+        let nextText = "\(nextValue)"
+        if text != nextText {
+            text = nextText
         }
     }
 

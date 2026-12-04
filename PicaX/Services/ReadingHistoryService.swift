@@ -123,7 +123,6 @@ final class ReadingHistoryService: ObservableObject {
             defaults.set(200, forKey: Key.maxRecords)
         }
         records = PicaXSQLiteStore.loadReadingHistory()
-        rebuildIndexes()
     }
 
     func latest(limit: Int) -> [ReadingHistoryRecord] {
@@ -190,7 +189,7 @@ final class ReadingHistoryService: ObservableObject {
     func remove(_ record: ReadingHistoryRecord) {
         records.removeAll { $0.id == record.id }
         PicaXSQLiteStore.deleteReadingHistory(id: record.id)
-        NotificationCenter.default.post(name: .picaxReadingHistoryDidChange, object: nil)
+        NotificationCenter.default.post(name: .picaxReadingHistoryDidChange, object: self)
     }
 
     func clearReadingProgress() {
@@ -200,12 +199,11 @@ final class ReadingHistoryService: ObservableObject {
             return updated
         }
         PicaXSQLiteStore.replaceReadingHistory(records)
-        NotificationCenter.default.post(name: .picaxReadingHistoryDidChange, object: nil)
+        NotificationCenter.default.post(name: .picaxReadingHistoryDidChange, object: self)
     }
 
     private func upsert(item: ComicListItem, update: (inout ReadingHistoryRecord) -> Void) {
         let id = item.readingHistoryID
-        let previousIDs = Set(records.map(\.id))
         var nextRecords = records
         if let index = nextRecords.firstIndex(where: { $0.id == id }) {
             var record = nextRecords.remove(at: index)
@@ -217,41 +215,40 @@ final class ReadingHistoryService: ObservableObject {
             nextRecords.insert(record, at: 0)
         }
         let maxRecords = max(defaults.integer(forKey: Key.maxRecords), 1)
+        let removedIDs: Set<String>
         if nextRecords.count > maxRecords {
+            removedIDs = Set(nextRecords.suffix(from: maxRecords).map(\.id))
             nextRecords = Array(nextRecords.prefix(maxRecords))
+        } else {
+            removedIDs = []
         }
         records = nextRecords
         if let record = nextRecords.first, record.id == id {
-            PicaXSQLiteStore.upsertReadingHistory(record)
+            PicaXSQLiteStore.upsertReadingHistory(record, deletingIDs: removedIDs)
+        } else if !removedIDs.isEmpty {
+            PicaXSQLiteStore.deleteReadingHistory(ids: removedIDs)
         }
-        let currentIDs = Set(nextRecords.map(\.id))
-        for removedID in previousIDs.subtracting(currentIDs) {
-            PicaXSQLiteStore.deleteReadingHistory(id: removedID)
-        }
-        NotificationCenter.default.post(name: .picaxReadingHistoryDidChange, object: nil)
+        NotificationCenter.default.post(name: .picaxReadingHistoryDidChange, object: self)
     }
 
     func clear() {
+        guard !records.isEmpty else { return }
         records.removeAll()
         PicaXSQLiteStore.clearReadingHistory()
-        NotificationCenter.default.post(name: .picaxReadingHistoryDidChange, object: nil)
+        NotificationCenter.default.post(name: .picaxReadingHistoryDidChange, object: self)
     }
 
     func trimToCurrentLimit() {
-        trimToLimit()
-        PicaXSQLiteStore.replaceReadingHistory(records)
-        NotificationCenter.default.post(name: .picaxReadingHistoryDidChange, object: nil)
+        let maxRecords = max(defaults.integer(forKey: Key.maxRecords), 1)
+        guard records.count > maxRecords else { return }
+        let removedIDs = Set(records.suffix(from: maxRecords).map(\.id))
+        records = Array(records.prefix(maxRecords))
+        PicaXSQLiteStore.deleteReadingHistory(ids: removedIDs)
+        NotificationCenter.default.post(name: .picaxReadingHistoryDidChange, object: self)
     }
 
     func reloadFromDefaults() {
         records = PicaXSQLiteStore.loadReadingHistory()
-    }
-
-    private func trimToLimit() {
-        let maxRecords = max(defaults.integer(forKey: Key.maxRecords), 1)
-        if records.count > maxRecords {
-            records = Array(records.prefix(maxRecords))
-        }
     }
 
     private func rebuildIndexes() {
@@ -341,7 +338,6 @@ final class ReadLaterService: ObservableObject {
             defaults.set(300, forKey: Key.maxRecords)
         }
         records = PicaXSQLiteStore.loadReadLater()
-        rebuildIndexes()
     }
 
     func latest(limit: Int) -> [ReadLaterRecord] {
@@ -369,18 +365,15 @@ final class ReadLaterService: ObservableObject {
         }
         nextRecords.insert(record, at: 0)
         let maxRecords = max(defaults.integer(forKey: Key.maxRecords), 1)
-        let removedRecords: ArraySlice<ReadLaterRecord>
+        let removedIDs: Set<String>
         if nextRecords.count > maxRecords {
-            removedRecords = nextRecords.suffix(from: maxRecords)
+            removedIDs = Set(nextRecords.suffix(from: maxRecords).map(\.id))
             nextRecords = Array(nextRecords.prefix(maxRecords))
         } else {
-            removedRecords = []
+            removedIDs = []
         }
         records = nextRecords
-        PicaXSQLiteStore.upsertReadLater(record)
-        for removedRecord in removedRecords {
-            PicaXSQLiteStore.deleteReadLater(id: removedRecord.id)
-        }
+        PicaXSQLiteStore.upsertReadLater(record, deletingIDs: removedIDs, notificationObject: self)
     }
 
     func toggle(_ item: ComicListItem) {
@@ -393,45 +386,38 @@ final class ReadLaterService: ObservableObject {
 
     func remove(_ record: ReadLaterRecord) {
         records.removeAll { $0.id == record.id }
-        PicaXSQLiteStore.deleteReadLater(id: record.id)
+        PicaXSQLiteStore.deleteReadLater(id: record.id, notificationObject: self)
     }
 
     func remove(_ item: ComicListItem) {
         let id = item.readingHistoryID
         records.removeAll { $0.id == id }
-        PicaXSQLiteStore.deleteReadLater(id: id)
+        PicaXSQLiteStore.deleteReadLater(id: id, notificationObject: self)
     }
 
     func removeAll(withIDs ids: Set<String>) {
         let removedIDs = recordIDs.intersection(ids)
         guard !removedIDs.isEmpty else { return }
         records.removeAll { removedIDs.contains($0.id) }
-        PicaXSQLiteStore.deleteReadLater(ids: removedIDs)
+        PicaXSQLiteStore.deleteReadLater(ids: removedIDs, notificationObject: self)
     }
 
     func clear() {
+        guard !records.isEmpty else { return }
         records.removeAll()
-        PicaXSQLiteStore.clearReadLater()
+        PicaXSQLiteStore.clearReadLater(notificationObject: self)
     }
 
     func trimToCurrentLimit() {
-        trimToLimit()
-        PicaXSQLiteStore.replaceReadLater(records)
+        let maxRecords = max(defaults.integer(forKey: Key.maxRecords), 1)
+        guard records.count > maxRecords else { return }
+        let removedIDs = Set(records.suffix(from: maxRecords).map(\.id))
+        records = Array(records.prefix(maxRecords))
+        PicaXSQLiteStore.deleteReadLater(ids: removedIDs, notificationObject: self)
     }
 
     func reloadFromDefaults() {
         records = PicaXSQLiteStore.loadReadLater()
-    }
-
-    private func trimToLimit() {
-        let maxRecords = max(defaults.integer(forKey: Key.maxRecords), 1)
-        if records.count > maxRecords {
-            let removedRecords = records.suffix(from: maxRecords)
-            records = Array(records.prefix(maxRecords))
-            for record in removedRecords {
-                PicaXSQLiteStore.deleteReadLater(id: record.id)
-            }
-        }
     }
 
     private func rebuildIndexes() {

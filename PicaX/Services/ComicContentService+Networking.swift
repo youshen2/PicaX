@@ -53,6 +53,8 @@ extension ComicContentService {
                    shouldRetry(statusCode: httpResponse.statusCode),
                    attempt < attempts - 1 {
                     lastError = ComicContentError.server("HTTP \(httpResponse.statusCode)")
+                    let delayNanoseconds = retryDelayNanoseconds(for: attempt, response: httpResponse)
+                    try await Task.sleep(nanoseconds: delayNanoseconds)
                     continue
                 }
 
@@ -64,10 +66,25 @@ extension ComicContentService {
                 if attempt >= attempts - 1 {
                     break
                 }
+                let delayNanoseconds = retryDelayNanoseconds(for: attempt, response: nil)
+                try await Task.sleep(nanoseconds: delayNanoseconds)
             }
         }
 
         throw lastError ?? ComicContentError.server("请求失败。")
+    }
+
+    private func retryDelayNanoseconds(for attempt: Int, response: HTTPURLResponse?) -> UInt64 {
+        if let retryAfterHeader = response?.value(forHTTPHeaderField: "Retry-After"),
+           let seconds = Double(retryAfterHeader.trimmingCharacters(in: .whitespacesAndNewlines)),
+           seconds > 0 {
+            let clampedSeconds = min(seconds, 5.0)
+            return UInt64(clampedSeconds * 1_000_000_000)
+        }
+        let baseMilliseconds: UInt64 = 250
+        let multiplier = UInt64(1 << min(attempt, 3))
+        let delayMilliseconds = min(baseMilliseconds * multiplier, 2_000)
+        return delayMilliseconds * 1_000_000
     }
 
     func shouldRetry(statusCode: Int) -> Bool {

@@ -781,19 +781,25 @@ enum NhentaiTagNameCacheWarmupService {
     private nonisolated static let maxItemsPerBatch = 12
 
     nonisolated static func warm(items: [ComicListItem]) {
-        let candidates = reserveCandidates(from: items)
-        guard !candidates.isEmpty else { return }
+        let nhentaiItems = items.filter { $0.platform == .nhentai }
+        guard !nhentaiItems.isEmpty else { return }
 
         Task.detached(priority: .utility) {
+            let candidates = reserveCandidates(from: nhentaiItems)
+            guard !candidates.isEmpty else { return }
             defer { release(candidates) }
 
             guard let session = try? AppNetworkSettings.makeSession() else { return }
+            var collectedRecords: [StoredNhentaiTagName] = []
             for item in candidates {
                 if Task.isCancelled { break }
                 guard let itemRecords = try? await tagRecords(for: item, session: session) else {
                     continue
                 }
-                PicaXSQLiteStore.upsertNhentaiTagNames(itemRecords)
+                collectedRecords.append(contentsOf: itemRecords)
+            }
+            if !collectedRecords.isEmpty {
+                PicaXSQLiteStore.upsertNhentaiTagNames(collectedRecords)
             }
         }
     }
@@ -930,6 +936,28 @@ extension Dictionary {
     }
 }
 
+nonisolated private final class CompiledRegexCache: @unchecked Sendable {
+    static let shared = CompiledRegexCache()
+
+    private let cache: NSCache<NSString, NSRegularExpression> = {
+        let cache = NSCache<NSString, NSRegularExpression>()
+        cache.countLimit = 128
+        return cache
+    }()
+
+    func regex(_ pattern: String, options: NSRegularExpression.Options) -> NSRegularExpression? {
+        let cacheKey = "\(options.rawValue):\(pattern)" as NSString
+        if let cached = cache.object(forKey: cacheKey) {
+            return cached
+        }
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else {
+            return nil
+        }
+        cache.setObject(regex, forKey: cacheKey)
+        return regex
+    }
+}
+
 extension String {
     nonisolated var urlEncoded: String {
         addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? self
@@ -945,8 +973,22 @@ extension String {
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private nonisolated static let htmlTagRegex = try? NSRegularExpression(pattern: #"<[^>]+>"#)
+
+    private nonisolated static func cachedRegex(
+        _ pattern: String,
+        options: NSRegularExpression.Options
+    ) -> NSRegularExpression? {
+        CompiledRegexCache.shared.regex(pattern, options: options)
+    }
+
     nonisolated var strippingHTML: String {
-        replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+        guard contains("<"), let htmlTagRegex = Self.htmlTagRegex else {
+            return trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let range = NSRange(startIndex..., in: self)
+        return htmlTagRegex
+            .stringByReplacingMatches(in: self, range: range, withTemplate: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -960,7 +1002,7 @@ extension String {
     }
 
     nonisolated func regexMatches(_ pattern: String, options: NSRegularExpression.Options = []) -> [String] {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else { return [] }
+        guard let regex = Self.cachedRegex(pattern, options: options) else { return [] }
         let range = NSRange(startIndex..., in: self)
         return regex.matches(in: self, range: range).compactMap { match in
             Range(match.range, in: self).map { String(self[$0]) }
@@ -968,7 +1010,7 @@ extension String {
     }
 
     nonisolated func firstRegexCapture(_ pattern: String, options: NSRegularExpression.Options = [.dotMatchesLineSeparators]) -> String? {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else { return nil }
+        guard let regex = Self.cachedRegex(pattern, options: options) else { return nil }
         let range = NSRange(startIndex..., in: self)
         guard let match = regex.firstMatch(in: self, range: range), match.numberOfRanges > 1,
               let captureRange = Range(match.range(at: 1), in: self) else {
@@ -978,7 +1020,7 @@ extension String {
     }
 
     nonisolated func firstRegexCapturePair(_ pattern: String, options: NSRegularExpression.Options = [.dotMatchesLineSeparators]) -> (String, String)? {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: options) else { return nil }
+        guard let regex = Self.cachedRegex(pattern, options: options) else { return nil }
         let range = NSRange(startIndex..., in: self)
         guard let match = regex.firstMatch(in: self, range: range), match.numberOfRanges > 2,
               let firstRange = Range(match.range(at: 1), in: self),

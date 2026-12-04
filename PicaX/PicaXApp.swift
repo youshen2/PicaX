@@ -22,6 +22,7 @@ struct PicaXApp: App {
     @StateObject private var searchHistoryService = SearchHistoryService()
     @StateObject private var followUpdatesService = FollowUpdatesService()
     @StateObject private var webDAVSyncService = WebDAVSyncService()
+    @State private var hasCompletedInitialStartupSync = false
     #if os(iOS)
     @StateObject private var phoneWatchAccountSyncService = PhoneWatchAccountSyncService()
     @AppStorage(WatchConnectivitySettingsKey.syncsReadingHistory) private var syncsReadingHistory = true
@@ -79,14 +80,17 @@ struct PicaXApp: App {
                     }
                     followUpdatesService.checkAutomaticallyIfNeeded()
                     await webDAVSyncService.synchronizeAutomaticallyIfNeeded()
+                    hasCompletedInitialStartupSync = true
                 }
                 .onChange(of: scenePhase) { newValue in
                     switch newValue {
                     case .active:
                         downloadService.applicationDidBecomeActive()
-                        followUpdatesService.checkAutomaticallyIfNeeded()
-                        Task {
-                            await webDAVSyncService.synchronizeAutomaticallyIfNeeded()
+                        if hasCompletedInitialStartupSync {
+                            followUpdatesService.checkAutomaticallyIfNeeded()
+                            Task {
+                                await webDAVSyncService.synchronizeAutomaticallyIfNeeded()
+                            }
                         }
                     case .background:
                         downloadService.applicationDidEnterBackground()
@@ -98,6 +102,9 @@ struct PicaXApp: App {
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .picaxLocalFavoritesDidChange)) { _ in
                     followUpdatesService.reload()
+                    #if os(iOS)
+                    syncAccountsToWatch()
+                    #endif
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .picaxPlatformAccountsDidChange)) { _ in
                     platformAccountService.reloadFromDefaults()
@@ -115,15 +122,16 @@ struct PicaXApp: App {
             .onChange(of: platformAccountService.accounts) { _ in
                 syncAccountsToWatch()
             }
-            .onReceive(NotificationCenter.default.publisher(for: .picaxLocalFavoritesDidChange)) { _ in
+            .onReceive(NotificationCenter.default.publisher(for: .picaxReadLaterDidChange)) { notification in
+                if notification.object as AnyObject? !== readLaterService {
+                    readLaterService.reloadFromDefaults()
+                }
                 syncAccountsToWatch()
             }
-            .onReceive(NotificationCenter.default.publisher(for: .picaxReadLaterDidChange)) { _ in
-                readLaterService.reloadFromDefaults()
-                syncAccountsToWatch()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .picaxReadingHistoryDidChange)) { _ in
-                readingHistoryService.reloadFromDefaults()
+            .onReceive(NotificationCenter.default.publisher(for: .picaxReadingHistoryDidChange)) { notification in
+                if notification.object as AnyObject? !== readingHistoryService {
+                    readingHistoryService.reloadFromDefaults()
+                }
                 syncAccountsToWatch()
             }
             .onChange(of: syncsLocalFavorites) { _ in

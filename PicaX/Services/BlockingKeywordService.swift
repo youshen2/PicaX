@@ -44,11 +44,15 @@ final class BlockingKeywordService: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        let disabled = Self.loadDisabledKeywords(defaults: defaults)
         let loadedCommonKeywords = Self.loadKeywords(defaults: defaults, key: BlockingKeywordSettingsKey.common)
+        let loadedJmKeywords = Self.loadKeywords(defaults: defaults, key: BlockingKeywordSettingsKey.jmComic)
+        disabledKeywords = disabled
         commonKeywords = loadedCommonKeywords
-        jmComicKeywords = Self.loadKeywords(defaults: defaults, key: BlockingKeywordSettingsKey.jmComic)
-        commonKeywordMatcher = BlockingKeywordMatcher(keywords: loadedCommonKeywords)
-        reloadFromDefaults()
+        jmComicKeywords = loadedJmKeywords
+        commonKeywordMatcher = BlockingKeywordMatcher(keywords: loadedCommonKeywords.filter {
+            !(disabled[BlockingKeywordSettingsKey.common]?.contains($0) ?? false)
+        })
     }
 
     func keywords(for scope: BlockingKeywordScope) -> [String] {
@@ -90,18 +94,32 @@ final class BlockingKeywordService: ObservableObject {
     }
 
     func remove(_ keyword: String, scope: BlockingKeywordScope) {
-        let normalized = normalizedKeyword(keyword)
-        var keywords = keywords(for: scope)
-        keywords.removeAll { $0 == normalized }
-        setKeywords(keywords, for: scope)
-        setEnabled(true, keyword: normalized, scope: scope)
+        remove([keyword], scope: scope)
     }
 
     func remove(at offsets: IndexSet, displayedKeywords: [String], scope: BlockingKeywordScope) {
-        for index in offsets {
-            guard displayedKeywords.indices.contains(index) else { continue }
-            remove(displayedKeywords[index], scope: scope)
+        let targets = offsets.compactMap { displayedKeywords.indices.contains($0) ? displayedKeywords[$0] : nil }
+        remove(targets, scope: scope)
+    }
+
+    private func remove(_ rawKeywords: [String], scope: BlockingKeywordScope) {
+        let targets = Set(rawKeywords.map(normalizedKeyword).filter { !$0.isEmpty })
+        guard !targets.isEmpty else { return }
+
+        var keywords = keywords(for: scope)
+        let originalCount = keywords.count
+        keywords.removeAll { targets.contains($0) }
+
+        var disabled = disabledKeywords[scope.storageKey] ?? []
+        let hadDisabledChange = !disabled.isDisjoint(with: targets)
+        guard keywords.count != originalCount || hadDisabledChange else { return }
+
+        if hadDisabledChange {
+            disabled.subtract(targets)
+            defaults.set(Array(disabled).sorted(), forKey: scope.storageKey + ".disabled")
+            disabledKeywords[scope.storageKey] = disabled
         }
+        setKeywords(keywords, for: scope)
     }
 
     func isEnabled(_ keyword: String, scope: BlockingKeywordScope) -> Bool {
@@ -110,22 +128,57 @@ final class BlockingKeywordService: ObservableObject {
 
     func setEnabled(_ enabled: Bool, keyword: String, scope: BlockingKeywordScope) {
         var disabled = disabledKeywords[scope.storageKey] ?? []
-        if enabled { disabled.remove(keyword) } else { disabled.insert(keyword) }
+        let changed: Bool
+        if enabled {
+            changed = disabled.remove(keyword) != nil
+        } else {
+            changed = disabled.insert(keyword).inserted
+        }
+        guard changed else { return }
+
         defaults.set(Array(disabled).sorted(), forKey: scope.storageKey + ".disabled")
-        reloadFromDefaults()
+        disabledKeywords[scope.storageKey] = disabled
+        if scope == .common {
+            commonKeywordMatcher = BlockingKeywordMatcher(keywords: commonKeywords.filter { !disabled.contains($0) })
+        }
     }
 
     func replace(_ original: String, with replacement: String, scope: BlockingKeywordScope) -> BlockingKeywordFeedback {
-        if normalizedKeyword(replacement) == original {
+        let normalizedReplacement = normalizedKeyword(replacement)
+        guard !normalizedReplacement.isEmpty else {
+            return BlockingKeywordFeedback(title: "没有添加", message: "屏蔽词不能为空。", isSuccess: false)
+        }
+        if normalizedReplacement == original {
             return BlockingKeywordFeedback(title: "已保存", message: original, isSuccess: true)
         }
-        let wasEnabled = isEnabled(original, scope: scope)
-        let feedback = add(replacement, scope: scope)
-        if feedback.isSuccess {
-            remove(original, scope: scope)
-            setEnabled(wasEnabled, keyword: normalizedKeyword(replacement), scope: scope)
+
+        var keywords = keywords(for: scope)
+        let hasConflict = keywords.contains {
+            $0 != original && $0.compare(normalizedReplacement, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
         }
-        return feedback
+        guard !hasConflict else {
+            return BlockingKeywordFeedback(title: "屏蔽词已存在", message: "\(scope.title) 分区已经包含“\(normalizedReplacement)”。", isSuccess: false)
+        }
+
+        let wasEnabled = isEnabled(original, scope: scope)
+        if let index = keywords.firstIndex(of: original) {
+            keywords[index] = normalizedReplacement
+        } else {
+            keywords.append(normalizedReplacement)
+        }
+
+        var disabled = disabledKeywords[scope.storageKey] ?? []
+        let disabledBefore = disabled
+        disabled.remove(original)
+        if !wasEnabled {
+            disabled.insert(normalizedReplacement)
+        }
+        if disabled != disabledBefore {
+            defaults.set(Array(disabled).sorted(), forKey: scope.storageKey + ".disabled")
+            disabledKeywords[scope.storageKey] = disabled
+        }
+        setKeywords(keywords, for: scope)
+        return BlockingKeywordFeedback(title: "已添加屏蔽词", message: "已添加到\(scope.title)分区：\(normalizedReplacement)", isSuccess: true)
     }
 
     func blockedKeyword(for item: ComicListItem) -> String? {
@@ -139,16 +192,27 @@ final class BlockingKeywordService: ObservableObject {
     }
 
     func reloadFromDefaults() {
-        let disabled = Dictionary(uniqueKeysWithValues: BlockingKeywordScope.allCases.map {
-            ($0.storageKey, Set(defaults.stringArray(forKey: $0.storageKey + ".disabled") ?? []))
-        })
+        let disabled = Self.loadDisabledKeywords(defaults: defaults)
         let loadedCommonKeywords = Self.loadKeywords(defaults: defaults, key: BlockingKeywordSettingsKey.common)
+        let loadedJmKeywords = Self.loadKeywords(defaults: defaults, key: BlockingKeywordSettingsKey.jmComic)
         commonKeywordMatcher = BlockingKeywordMatcher(keywords: loadedCommonKeywords.filter {
             !(disabled[BlockingKeywordSettingsKey.common]?.contains($0) ?? false)
         })
-        disabledKeywords = disabled
-        commonKeywords = loadedCommonKeywords
-        jmComicKeywords = Self.loadKeywords(defaults: defaults, key: BlockingKeywordSettingsKey.jmComic)
+        if disabledKeywords != disabled {
+            disabledKeywords = disabled
+        }
+        if commonKeywords != loadedCommonKeywords {
+            commonKeywords = loadedCommonKeywords
+        }
+        if jmComicKeywords != loadedJmKeywords {
+            jmComicKeywords = loadedJmKeywords
+        }
+    }
+
+    private static func loadDisabledKeywords(defaults: UserDefaults) -> [String: Set<String>] {
+        Dictionary(uniqueKeysWithValues: BlockingKeywordScope.allCases.map {
+            ($0.storageKey, Set(defaults.stringArray(forKey: $0.storageKey + ".disabled") ?? []))
+        })
     }
 
     nonisolated static func jmKeywordByApplyingBlocks(to keyword: String, defaults: UserDefaults = .standard) -> String {
@@ -247,7 +311,7 @@ struct BlockingKeywordMatcher: Sendable {
                 if title.contains(rule.comparisonWord) || subtitle.contains(rule.comparisonWord) {
                     return rule.rawValue
                 }
-                if Self.tagCandidateSet(for: item, resolver: tagResolver, cachedIn: &tagCandidateSet).contains(ComicListTagResolver.normalizedTag(rule.comparisonWord)) {
+                if Self.tagCandidateSet(for: item, resolver: tagResolver, cachedIn: &tagCandidateSet).contains(rule.normalizedTagComparisonWord) {
                     return rule.rawValue
                 }
             case .title:
@@ -312,6 +376,7 @@ private struct BlockingKeywordRule: Sendable {
     let rawValue: String
     let mode: Mode
     let comparisonWord: String
+    let normalizedTagComparisonWord: String
 
     nonisolated init?(rawValue: String) {
         let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -321,6 +386,7 @@ private struct BlockingKeywordRule: Sendable {
             self.rawValue = rawValue
             mode = .title
             comparisonWord = Self.comparisonValue(word)
+            normalizedTagComparisonWord = comparisonWord
             return
         }
         if trimmed.hasPrefix("uploader:") {
@@ -329,6 +395,7 @@ private struct BlockingKeywordRule: Sendable {
             self.rawValue = rawValue
             mode = .uploader
             comparisonWord = Self.comparisonValue(word)
+            normalizedTagComparisonWord = comparisonWord
             return
         }
         if trimmed.hasPrefix("tag:") {
@@ -337,12 +404,14 @@ private struct BlockingKeywordRule: Sendable {
             self.rawValue = rawValue
             mode = .tag
             comparisonWord = Self.comparisonValue(ComicListTagResolver.normalizedTag(word))
+            normalizedTagComparisonWord = comparisonWord
             return
         }
         guard !trimmed.isEmpty else { return nil }
         self.rawValue = rawValue
         mode = .all
         comparisonWord = Self.comparisonValue(trimmed)
+        normalizedTagComparisonWord = Self.comparisonValue(ComicListTagResolver.normalizedTag(trimmed))
     }
 
     private nonisolated static func comparisonValue(_ value: String) -> String {

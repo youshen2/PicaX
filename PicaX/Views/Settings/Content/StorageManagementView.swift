@@ -61,7 +61,8 @@ struct StorageManagementView: View {
                     title: "最大缓存",
                     value: $maxDiskSizeMB,
                     unit: "MB",
-                    lowerBound: 50
+                    lowerBound: 50,
+                    upperBound: 51_200
                 )
             } header: {
                 Text("图片缓存")
@@ -79,7 +80,8 @@ struct StorageManagementView: View {
                     title: "最大缓存",
                     value: $maxDetailCacheDiskSizeMB,
                     unit: "MB",
-                    lowerBound: 5
+                    lowerBound: 5,
+                    upperBound: 2_048
                 )
             } header: {
                 Text("详情缓存")

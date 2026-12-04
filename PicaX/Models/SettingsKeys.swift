@@ -548,8 +548,9 @@ enum PlatformFeatureSettings {
     static func normalizedBaseURL(_ value: String, fallback: String) -> String {
         var trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            trimmed = fallback
+            trimmed = fallback.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        guard !trimmed.isEmpty else { return "" }
         if !trimmed.lowercased().hasPrefix("http://"),
            !trimmed.lowercased().hasPrefix("https://") {
             trimmed = "https://\(trimmed)"
