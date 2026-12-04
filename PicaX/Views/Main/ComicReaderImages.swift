@@ -13,6 +13,13 @@ private struct ReaderImageRequest: Equatable {
     let targetPixelWidth: Int?
 }
 
+private struct ReaderImageTaskID: Equatable {
+    let urlString: String
+    let targetPixelWidth: Int?
+    let retryID: Int
+    let isLoadAllowed: Bool
+}
+
 struct ReaderImageView: View {
     let image: ComicChapterImage
     let retryCount: Int
@@ -23,6 +30,7 @@ struct ReaderImageView: View {
     var isLoadAllowed = true
     let zoomConfiguration: ReaderZoomConfiguration
     let dimsImage: Bool
+    var pageNumber: Int? = nil
     var onAspectRatioResolved: ((Double) -> Void)? = nil
     @State private var retryID = 0
     @State private var loadState: ReaderImageLoadState = .loading
@@ -35,7 +43,7 @@ struct ReaderImageView: View {
         Group {
             switch loadState {
             case .loading:
-                ReaderImagePlaceholder(height: reservedHeight)
+                ReaderImagePlaceholder(height: reservedHeight, pageNumber: pageNumber)
             case .loaded(let image):
                 ReaderZoomableImage(
                     image: image,
@@ -47,7 +55,7 @@ struct ReaderImageView: View {
                     dimsImage: dimsImage
                 )
             case .failed:
-                ReaderImageFailure(height: reservedHeight) {
+                ReaderImageFailure(height: reservedHeight, pageNumber: pageNumber) {
                     retryID += 1
                 }
             }
@@ -59,13 +67,22 @@ struct ReaderImageView: View {
             transaction.animation = nil
             transaction.disablesAnimations = true
         }
-        .task(id: "\(image.urlString)-\(targetPixelWidth ?? 0)-\(retryID)-\(isLoadAllowed)") {
+        .task(id: ReaderImageTaskID(
+            urlString: image.urlString,
+            targetPixelWidth: targetPixelWidth,
+            retryID: retryID,
+            isLoadAllowed: isLoadAllowed
+        )) {
             if representedURLString != image.urlString {
                 resetLocalImageState()
                 representedURLString = image.urlString
             }
             guard isLoadAllowed else {
                 loadCachedAspectRatio()
+                if loadedRequest != nil {
+                    loadedRequest = nil
+                    loadState = .loading
+                }
                 return
             }
             await loadImage()
@@ -389,7 +406,7 @@ final class ReaderPhotoZoomView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         if scrollView.gestureRecognizers?.contains(where: { $0.name == "reader.longPressZoom" }) != true {
             let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
             recognizer.minimumPressDuration = configuration.normalizedLongPressTriggerDuration
-            recognizer.allowableMovement = 1
+            recognizer.allowableMovement = 12
             recognizer.name = "reader.longPressZoom"
             recognizer.delegate = self
             scrollView.addGestureRecognizer(recognizer)
@@ -569,23 +586,77 @@ struct ReaderProgressJumpRequest: Equatable {
     let pageIndex: Int
 }
 
-enum ReaderImageMemoryCache {
-    nonisolated(unsafe) private static let cache: NSCache<NSString, PicaXPlatformImage> = {
+nonisolated private final class ReaderImageMemoryCacheStorage: @unchecked Sendable {
+    static let shared = ReaderImageMemoryCacheStorage()
+
+    private let cache: NSCache<NSString, PicaXPlatformImage> = {
         let cache = NSCache<NSString, PicaXPlatformImage>()
-        cache.countLimit = 18
-        cache.totalCostLimit = 112 * 1024 * 1024
+        let preset = ImageMemoryCachePreset.current()
+        cache.countLimit = preset.readerCountLimit
+        cache.totalCostLimit = preset.readerCostLimitBytes
         return cache
     }()
 
-    nonisolated static func image(for key: String) -> ReaderDecodedImage? {
+    private init() {
+        NotificationCenter.default.addObserver(
+            forName: .picaxImageMemoryCacheShouldClear,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.removeAll()
+        }
+        NotificationCenter.default.addObserver(
+            forName: .picaxImageMemoryCacheLimitsDidChange,
+            object: nil,
+            queue: nil
+        ) { [weak self] notification in
+            let rawValue = notification.userInfo?["preset"] as? String ?? ""
+            let preset = ImageMemoryCachePreset(rawValue: rawValue) ?? ImageMemoryCachePreset.current()
+            self?.applyLimits(preset: preset)
+        }
+        #if os(iOS)
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.removeAll()
+        }
+        #endif
+    }
+
+    func image(for key: String) -> ReaderDecodedImage? {
         guard let image = cache.object(forKey: key as NSString) else {
             return nil
         }
         return ReaderDecodedImage(image: image)
     }
 
-    nonisolated static func store(_ decodedImage: ReaderDecodedImage, key: String) {
+    func store(_ decodedImage: ReaderDecodedImage, key: String) {
         cache.setObject(decodedImage.image, forKey: key as NSString, cost: decodedImage.image.picaxEstimatedMemoryCost)
+    }
+
+    func removeAll() {
+        cache.removeAllObjects()
+    }
+
+    func applyLimits(preset: ImageMemoryCachePreset) {
+        cache.countLimit = preset.readerCountLimit
+        cache.totalCostLimit = preset.readerCostLimitBytes
+    }
+}
+
+enum ReaderImageMemoryCache {
+    nonisolated static func image(for key: String) -> ReaderDecodedImage? {
+        ReaderImageMemoryCacheStorage.shared.image(for: key)
+    }
+
+    nonisolated static func store(_ decodedImage: ReaderDecodedImage, key: String) {
+        ReaderImageMemoryCacheStorage.shared.store(decodedImage, key: key)
+    }
+
+    nonisolated static func clear() {
+        ReaderImageMemoryCacheStorage.shared.removeAll()
     }
 }
 
@@ -594,6 +665,8 @@ nonisolated final class ReaderImageAspectRatioCache: @unchecked Sendable {
 
     private let lock = NSLock()
     private var aspectRatios: [String: Double] = [:]
+    private var insertionOrder: [String] = []
+    private let maxEntries = 800
 
     private init() {}
 
@@ -607,23 +680,34 @@ nonisolated final class ReaderImageAspectRatioCache: @unchecked Sendable {
         guard aspectRatio.isFinite, aspectRatio > 0 else { return }
         lock.lock()
         defer { lock.unlock() }
+        let isNewKey = aspectRatios[key] == nil
         aspectRatios[key] = aspectRatio
-        if aspectRatios.count > 800 {
-            aspectRatios.removeValue(forKey: aspectRatios.keys.first ?? key)
+        if isNewKey {
+            insertionOrder.append(key)
+        }
+        if aspectRatios.count > maxEntries, !insertionOrder.isEmpty {
+            let overflow = aspectRatios.count - maxEntries
+            let evictedKeys = insertionOrder.prefix(overflow)
+            insertionOrder.removeFirst(min(overflow, insertionOrder.count))
+            for evictedKey in evictedKeys {
+                aspectRatios.removeValue(forKey: evictedKey)
+            }
         }
     }
 }
 
 enum ReaderImageDecoder {
+    nonisolated private static let maxDecodedPixelDimension = 8_192
+    nonisolated private static let maxConcurrentPreloads = 3
+
     nonisolated static func image(
         url: URL,
         targetPixelWidth: Int?,
         decodePriority: TaskPriority = .userInitiated,
         onAspectRatioResolved: (@MainActor (Double) -> Void)? = nil
     ) async throws -> ReaderDecodedImage {
-        let usesMemoryCache = url.picaxLocalFileURL == nil
         let cacheKey = cacheKey(url: url, targetPixelWidth: targetPixelWidth)
-        if usesMemoryCache, let cached = ReaderImageMemoryCache.image(for: cacheKey) {
+        if let cached = ReaderImageMemoryCache.image(for: cacheKey) {
             return cached
         }
 
@@ -639,6 +723,7 @@ enum ReaderImageDecoder {
         } catch where error.isTaskCancellation {
             throw error
         } catch {
+            guard url.picaxLocalFileURL == nil else { throw error }
             ImageCacheService.removeCachedImageData(for: url)
             data = try await ImageCacheService.data(for: url, storesInCache: false)
             guard !Task.isCancelled else { throw CancellationError() }
@@ -649,30 +734,54 @@ enum ReaderImageDecoder {
             shouldRepairDiskCache = true
         }
         if shouldRepairDiskCache {
-            ImageCacheService.storeDecodedImageData(data, for: url)
+            Task.detached(priority: .utility) {
+                ImageCacheService.storeDecodedImageData(data, for: url)
+            }
         }
-        if usesMemoryCache {
-            ReaderImageMemoryCache.store(decoded, key: cacheKey)
-        }
+        ReaderImageMemoryCache.store(decoded, key: cacheKey)
         return decoded
     }
 
     nonisolated static func preload(urlStrings: [String], targetPixelWidth: Int?) async {
-        for urlString in urlStrings {
-            guard !Task.isCancelled,
-                  let url = URL.picaxResolved(from: urlString),
-                  url.picaxLocalFileURL == nil,
+        let targets: [(urlString: String, url: URL)] = urlStrings.compactMap { urlString in
+            guard let url = URL.picaxResolved(from: urlString),
                   ReaderImageMemoryCache.image(for: cacheKey(url: url, targetPixelWidth: targetPixelWidth)) == nil else {
-                continue
+                return nil
+            }
+            return (urlString, url)
+        }
+        guard !targets.isEmpty else { return }
+
+        await withTaskGroup(of: Void.self) { group in
+            var nextIndex = 0
+            let initialBatch = min(maxConcurrentPreloads, targets.count)
+            for _ in 0..<initialBatch {
+                let target = targets[nextIndex]
+                nextIndex += 1
+                group.addTask(priority: .utility) {
+                    await preloadSingle(urlString: target.urlString, url: target.url, targetPixelWidth: targetPixelWidth)
+                }
             }
 
-            if let decodedImage = try? await image(
-                url: url,
-                targetPixelWidth: targetPixelWidth,
-                decodePriority: .utility
-            ) {
-                ReaderImageAspectRatioCache.shared.store(decodedImage.aspectRatio, for: urlString)
+            while await group.next() != nil {
+                guard !Task.isCancelled, nextIndex < targets.count else { continue }
+                let target = targets[nextIndex]
+                nextIndex += 1
+                group.addTask(priority: .utility) {
+                    await preloadSingle(urlString: target.urlString, url: target.url, targetPixelWidth: targetPixelWidth)
+                }
             }
+        }
+    }
+
+    private nonisolated static func preloadSingle(urlString: String, url: URL, targetPixelWidth: Int?) async {
+        guard !Task.isCancelled else { return }
+        if let decodedImage = try? await image(
+            url: url,
+            targetPixelWidth: targetPixelWidth,
+            decodePriority: .utility
+        ) {
+            ReaderImageAspectRatioCache.shared.store(decodedImage.aspectRatio, for: urlString)
         }
     }
 
@@ -686,7 +795,9 @@ enum ReaderImageDecoder {
                 data: data,
                 url: url,
                 targetPixelWidth: targetPixelWidth
-            ) ?? downsampledImage(data: data, targetPixelWidth: targetPixelWidth) ?? PicaXPlatformImage.picaxImage(data: data)
+            ) ?? downsampledImage(data: data, targetPixelWidth: targetPixelWidth)
+              ?? eagerlyDecodedImage(data: data)
+              ?? PicaXPlatformImage.picaxImage(data: data)
 
             guard let image else {
                 throw URLError(.cannotDecodeContentData)
@@ -716,7 +827,8 @@ enum ReaderImageDecoder {
         let sourceHeight = CGFloat(sourceHeightNumber.doubleValue)
         let outputWidth = min(CGFloat(targetPixelWidth), sourceWidth)
         let scale = outputWidth / sourceWidth
-        let maxPixelSize = max(Int((sourceHeight * scale).rounded(.up)), Int(outputWidth.rounded(.up)), 1)
+        let rawMaxPixelSize = max(Int((sourceHeight * scale).rounded(.up)), Int(outputWidth.rounded(.up)), 1)
+        let maxPixelSize = min(rawMaxPixelSize, maxDecodedPixelDimension)
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceShouldCacheImmediately: true,
@@ -725,6 +837,20 @@ enum ReaderImageDecoder {
         ]
 
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return PicaXPlatformImage.picaxImage(cgImage: cgImage)
+    }
+
+    private nonisolated static func eagerlyDecodedImage(data: Data) -> PicaXPlatformImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return nil
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceShouldCache: true,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let cgImage = CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary) else {
             return nil
         }
         return PicaXPlatformImage.picaxImage(cgImage: cgImage)
@@ -877,70 +1003,31 @@ enum JmImageScrambler {
 
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         let bitmapInfo = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
-        let bytesPerRow = width * 4
-        var sourcePixels = [UInt8](repeating: 0, count: bytesPerRow * height)
-        let didDrawSource = sourcePixels.withUnsafeMutableBytes { buffer in
-            guard let context = CGContext(
-                data: buffer.baseAddress,
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bytesPerRow: bytesPerRow,
-                space: colorSpace,
-                bitmapInfo: bitmapInfo
-            ) else {
-                return false
-            }
-
-            context.interpolationQuality = .none
-            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
-            return true
-        }
-        guard didDrawSource else { return nil }
-
-        var destinationPixels = [UInt8](repeating: 0, count: bytesPerRow * height)
-        sourcePixels.withUnsafeBytes { sourceBuffer in
-            destinationPixels.withUnsafeMutableBytes { destinationBuffer in
-                guard let sourceBase = sourceBuffer.baseAddress,
-                      let destinationBase = destinationBuffer.baseAddress else {
-                    return
-                }
-
-                var destinationY = 0
-                for index in stride(from: segmentCount - 1, through: 0, by: -1) {
-                    let sourceY = index * blockHeight
-                    let currentHeight = blockHeight + (index == segmentCount - 1 ? remainder : 0)
-
-                    for row in 0..<currentHeight {
-                        let sourceOffset = (sourceY + row) * bytesPerRow
-                        let destinationOffset = (destinationY + row) * bytesPerRow
-                        destinationBase
-                            .advanced(by: destinationOffset)
-                            .copyMemory(from: sourceBase.advanced(by: sourceOffset), byteCount: bytesPerRow)
-                    }
-
-                    destinationY += currentHeight
-                }
-            }
-        }
-
-        let data = Data(destinationPixels)
-        guard let provider = CGDataProvider(data: data as CFData) else {
-            return nil
-        }
-        return CGImage(
+        guard let context = CGContext(
+            data: nil,
             width: width,
             height: height,
             bitsPerComponent: 8,
-            bitsPerPixel: 32,
-            bytesPerRow: bytesPerRow,
+            bytesPerRow: width * 4,
             space: colorSpace,
-            bitmapInfo: CGBitmapInfo(rawValue: bitmapInfo),
-            provider: provider,
-            decode: nil,
-            shouldInterpolate: false,
-            intent: .defaultIntent
-        )
+            bitmapInfo: bitmapInfo
+        ) else {
+            return nil
+        }
+
+        context.interpolationQuality = .none
+        var destinationTop = 0
+        for index in stride(from: segmentCount - 1, through: 0, by: -1) {
+            let sourceTop = index * blockHeight
+            let currentHeight = blockHeight + (index == segmentCount - 1 ? remainder : 0)
+            let cropRect = CGRect(x: 0, y: sourceTop, width: width, height: currentHeight)
+            guard let slice = cgImage.cropping(to: cropRect) else { continue }
+            // CGContext origin is bottom-left; top-down y maps to height - destinationTop - currentHeight.
+            let destinationY = height - destinationTop - currentHeight
+            context.draw(slice, in: CGRect(x: 0, y: destinationY, width: width, height: currentHeight))
+            destinationTop += currentHeight
+        }
+        return context.makeImage()
     }
 
     private nonisolated static func scaledImageIfNeeded(cgImage: CGImage, targetPixelWidth: Int?) -> CGImage? {
@@ -982,13 +1069,21 @@ enum ReaderImageLoadState {
 
 struct ReaderImagePlaceholder: View {
     var height: CGFloat? = nil
+    var pageNumber: Int? = nil
 
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.white.opacity(0.06))
-            ProgressView()
-                .tint(.white.opacity(0.72))
+            VStack(spacing: 8) {
+                ProgressView()
+                    .tint(.white.opacity(0.72))
+                if let pageNumber {
+                    Text("\(pageNumber)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.45))
+                }
+            }
         }
         .frame(height: height ?? 280)
         .padding(.horizontal, 10)
@@ -997,26 +1092,37 @@ struct ReaderImagePlaceholder: View {
 
 struct ReaderImageFailure: View {
     var height: CGFloat? = nil
+    var pageNumber: Int? = nil
     let retry: () -> Void
+
+    private var failureSymbolName: String {
+        if #available(iOS 17.0, macOS 14.0, *) {
+            "photo.badge.exclamationmark"
+        } else {
+            "exclamationmark.triangle"
+        }
+    }
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: "photo.badge.exclamationmark")
+            Image(systemName: failureSymbolName)
                 .font(.title2)
-            Text("图片加载失败")
+            Text(pageNumber.map { "第 \($0) 页加载失败" } ?? "图片加载失败")
                 .font(.footnote)
             Button {
+                ReaderZoomTapSuppressor.suppressTap()
+                AppHaptics.lightImpact()
                 retry()
             } label: {
                 Label("重试", systemImage: "arrow.clockwise")
                     .font(.footnote.weight(.semibold))
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(.white.opacity(0.14), in: Capsule())
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.white.opacity(0.16), in: Capsule())
             }
             .buttonStyle(.plain)
         }
-        .foregroundStyle(.white.opacity(0.7))
+        .foregroundStyle(.white.opacity(0.74))
         .frame(maxWidth: .infinity)
         .frame(height: height ?? 240)
         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))

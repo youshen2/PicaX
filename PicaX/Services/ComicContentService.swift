@@ -438,10 +438,32 @@ struct ComicContentService: Sendable {
     }
 
     func prefetchImages(urlStrings: [String]) async {
-        for urlString in urlStrings {
-            guard !Task.isCancelled, let url = URL.picaxResolved(from: urlString) else { continue }
-            guard url.picaxLocalFileURL == nil else { continue }
-            _ = try? await ImageCacheService.prefetchImageData(for: url)
+        let urls = urlStrings.compactMap { urlString -> URL? in
+            guard let url = URL.picaxResolved(from: urlString), url.picaxLocalFileURL == nil else { return nil }
+            return url
+        }
+        guard !urls.isEmpty else { return }
+
+        let maxConcurrent = 3
+        await withTaskGroup(of: Void.self) { group in
+            var nextIndex = 0
+            for _ in 0..<min(maxConcurrent, urls.count) {
+                let url = urls[nextIndex]
+                nextIndex += 1
+                group.addTask(priority: .utility) {
+                    guard !Task.isCancelled else { return }
+                    _ = try? await ImageCacheService.prefetchImageData(for: url)
+                }
+            }
+            while await group.next() != nil {
+                guard !Task.isCancelled, nextIndex < urls.count else { continue }
+                let url = urls[nextIndex]
+                nextIndex += 1
+                group.addTask(priority: .utility) {
+                    guard !Task.isCancelled else { return }
+                    _ = try? await ImageCacheService.prefetchImageData(for: url)
+                }
+            }
         }
     }
 

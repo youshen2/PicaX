@@ -372,7 +372,10 @@ struct ReaderSystemStatusOverlay: View {
             content(date: context.date, battery: ReaderBatterySnapshot.current)
         }
         .onAppear {
-            ReaderBatterySnapshot.enableMonitoring()
+            ReaderBatterySnapshot.retainMonitoring()
+        }
+        .onDisappear {
+            ReaderBatterySnapshot.releaseMonitoring()
         }
     }
 
@@ -427,13 +430,18 @@ struct ReaderSystemStatusOverlay: View {
             Circle()
                 .stroke(.white.opacity(0.18), lineWidth: 3)
             Circle()
-                .trim(from: 0, to: CGFloat(battery.level))
-                .stroke(battery.level <= 0.2 ? .red.opacity(0.88) : .white.opacity(0.82), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .trim(from: 0, to: CGFloat(battery.isKnown ? battery.level : 0))
+                .stroke(
+                    battery.isKnown && battery.level <= 0.2 ? .red.opacity(0.88) : .white.opacity(0.82),
+                    style: StrokeStyle(lineWidth: 3, lineCap: .round)
+                )
                 .rotationEffect(.degrees(-90))
-            Text("\(Int((battery.level * 100).rounded()))")
-                .font(.system(size: 8, weight: .semibold, design: .rounded))
+            Text(battery.isKnown ? "\(Int((battery.level * 100).rounded()))" : "--")
+                .font(.caption2.weight(.semibold))
                 .monospacedDigit()
-                .minimumScaleFactor(0.7)
+                .minimumScaleFactor(0.55)
+                .lineLimit(1)
+                .padding(.horizontal, 3)
         }
         .frame(width: 28, height: 28)
     }
@@ -443,12 +451,16 @@ struct ReaderSystemStatusOverlay: View {
     }
 
     private func batteryText(_ battery: ReaderBatterySnapshot) -> String {
-        "\(Int((battery.level * 100).rounded()))%"
+        guard battery.isKnown else { return "--%" }
+        return "\(Int((battery.level * 100).rounded()))%"
     }
 
     private func batteryIcon(_ battery: ReaderBatterySnapshot) -> String {
         if battery.state == .charging || battery.state == .full {
             return "battery.100.bolt"
+        }
+        guard battery.isKnown else {
+            return "battery.100"
         }
         switch battery.level {
         case ..<0.18:
@@ -479,6 +491,7 @@ struct ReaderSystemStatusOverlay: View {
 struct ReaderBatterySnapshot {
     let level: Double
     let state: BatteryState
+    let isKnown: Bool
 
     enum BatteryState: Equatable {
         case unplugged
@@ -487,17 +500,36 @@ struct ReaderBatterySnapshot {
         case unknown
     }
 
-    static func enableMonitoring() {
+    @MainActor
+    private static var monitoringRefCount = 0
+
+    @MainActor
+    static func retainMonitoring() {
         #if os(iOS)
+        monitoringRefCount += 1
         UIDevice.current.isBatteryMonitoringEnabled = true
         #endif
     }
 
+    @MainActor
+    static func releaseMonitoring() {
+        #if os(iOS)
+        monitoringRefCount = max(monitoringRefCount - 1, 0)
+        if monitoringRefCount == 0 {
+            UIDevice.current.isBatteryMonitoringEnabled = false
+        }
+        #endif
+    }
+
+    @MainActor
     static var current: ReaderBatterySnapshot {
         #if os(iOS)
-        UIDevice.current.isBatteryMonitoringEnabled = true
+        if !UIDevice.current.isBatteryMonitoringEnabled {
+            UIDevice.current.isBatteryMonitoringEnabled = true
+        }
         let rawLevel = UIDevice.current.batteryLevel
-        let level = rawLevel < 0 ? 1 : Double(rawLevel)
+        let isKnown = rawLevel >= 0
+        let level = isKnown ? Double(rawLevel) : 0
         let state: BatteryState
         switch UIDevice.current.batteryState {
         case .charging:
@@ -509,9 +541,30 @@ struct ReaderBatterySnapshot {
         default:
             state = .unknown
         }
-        return ReaderBatterySnapshot(level: min(max(level, 0), 1), state: state)
+        return ReaderBatterySnapshot(level: min(max(level, 0), 1), state: state, isKnown: isKnown)
         #else
-        return ReaderBatterySnapshot(level: 1, state: .unknown)
+        return ReaderBatterySnapshot(level: 1, state: .unknown, isKnown: false)
+        #endif
+    }
+}
+
+@MainActor
+enum ReaderIdleTimerKeeper {
+    private static var activeTokens = Set<UUID>()
+
+    static func acquire(token: UUID) {
+        guard activeTokens.insert(token).inserted else { return }
+        #if os(iOS)
+        UIApplication.shared.isIdleTimerDisabled = true
+        #endif
+    }
+
+    static func release(token: UUID) {
+        guard activeTokens.remove(token) != nil else { return }
+        #if os(iOS)
+        if activeTokens.isEmpty {
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
         #endif
     }
 }
@@ -520,11 +573,17 @@ struct ReaderAutoPagingModifier: ViewModifier {
     let isEnabled: Bool
     let interval: Double
     let onTick: () -> Void
+    @State private var idleTimerToken = UUID()
 
     func body(content: Content) -> some View {
         content
             .task(id: ReaderAutoPagingSchedule(isEnabled: isEnabled, interval: interval)) {
-                guard isEnabled else { return }
+                guard isEnabled else {
+                    ReaderIdleTimerKeeper.release(token: idleTimerToken)
+                    return
+                }
+                ReaderIdleTimerKeeper.acquire(token: idleTimerToken)
+                defer { ReaderIdleTimerKeeper.release(token: idleTimerToken) }
 
                 let boundedInterval = interval.isFinite ? min(max(interval, 0.1), 60) : 1
                 let delay = UInt64(boundedInterval * 1_000_000_000)
@@ -538,6 +597,9 @@ struct ReaderAutoPagingModifier: ViewModifier {
                     onTick()
                 }
             }
+            .onDisappear {
+                ReaderIdleTimerKeeper.release(token: idleTimerToken)
+            }
     }
 }
 
@@ -546,12 +608,75 @@ private struct ReaderAutoPagingSchedule: Equatable {
     let interval: Double
 }
 
+#if os(iOS)
+@MainActor
+private final class ReaderDisplayLinkDriver: NSObject {
+    private var displayLink: CADisplayLink?
+    private var lastTimestamp: CFTimeInterval?
+    private var pointsPerSecond: CGFloat = 0
+    private var onStep: ((CGFloat) -> Void)?
+
+    func update(isEnabled: Bool, pointsPerSecond: CGFloat, onStep: @escaping (CGFloat) -> Void) {
+        self.pointsPerSecond = pointsPerSecond
+        self.onStep = onStep
+        if isEnabled, pointsPerSecond.isFinite, pointsPerSecond > 0 {
+            startIfNeeded()
+        } else {
+            stop()
+        }
+    }
+
+    private func startIfNeeded() {
+        guard displayLink == nil else { return }
+        lastTimestamp = nil
+        let link = CADisplayLink(target: self, selector: #selector(handleFrame(_:)))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    func stop() {
+        displayLink?.invalidate()
+        displayLink = nil
+        lastTimestamp = nil
+    }
+
+    @objc
+    private func handleFrame(_ link: CADisplayLink) {
+        defer { lastTimestamp = link.timestamp }
+        guard let lastTimestamp else { return }
+        let elapsed = min(max(link.timestamp - lastTimestamp, 0), 1.0 / 15.0)
+        guard elapsed > 0, pointsPerSecond.isFinite, pointsPerSecond > 0 else { return }
+        onStep?(pointsPerSecond * CGFloat(elapsed))
+    }
+}
+#endif
+
 struct ReaderSmoothAutoPagingModifier: ViewModifier {
     let isEnabled: Bool
     let pointsPerSecond: CGFloat
     let onStep: (CGFloat) -> Void
+    @State private var idleTimerToken = UUID()
+    #if os(iOS)
+    @State private var displayLinkDriver = ReaderDisplayLinkDriver()
+    #endif
 
     func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .onAppear {
+                syncDisplayLink()
+            }
+            .onChange(of: ReaderSmoothAutoPagingSchedule(
+                isEnabled: isEnabled,
+                pointsPerSecond: Double(pointsPerSecond)
+            )) { _ in
+                syncDisplayLink()
+            }
+            .onDisappear {
+                displayLinkDriver.stop()
+                ReaderIdleTimerKeeper.release(token: idleTimerToken)
+            }
+        #else
         content
             .task(id: ReaderSmoothAutoPagingSchedule(
                 isEnabled: isEnabled,
@@ -580,7 +705,20 @@ struct ReaderSmoothAutoPagingModifier: ViewModifier {
                     onStep(pointsPerSecond * CGFloat(elapsed))
                 }
             }
+        #endif
     }
+
+    #if os(iOS)
+    private func syncDisplayLink() {
+        let shouldRun = isEnabled && pointsPerSecond.isFinite && pointsPerSecond > 0
+        if shouldRun {
+            ReaderIdleTimerKeeper.acquire(token: idleTimerToken)
+        } else {
+            ReaderIdleTimerKeeper.release(token: idleTimerToken)
+        }
+        displayLinkDriver.update(isEnabled: shouldRun, pointsPerSecond: pointsPerSecond, onStep: onStep)
+    }
+    #endif
 }
 
 private struct ReaderSmoothAutoPagingSchedule: Equatable {

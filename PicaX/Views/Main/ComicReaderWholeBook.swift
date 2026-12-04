@@ -44,6 +44,7 @@ struct ReaderWholeBookContinuousView: View {
 
     @StateObject private var sequence: ReaderContinuousSequence
     @State private var loadableImageIDs = Set<String>()
+    @State private var preloadTask: Task<Void, Never>?
     @State private var currentVisiblePage: ReaderWholeBookPageID
     @State private var appendTask: Task<Void, Never>?
     @State private var scrollBridge = ReaderContinuousScrollBridge()
@@ -148,7 +149,18 @@ struct ReaderWholeBookContinuousView: View {
                                     containerSize: nil,
                                     isLoadAllowed: loadableImageIDs.contains(section.images[pageIndex].urlString),
                                     zoomConfiguration: zoomConfiguration,
-                                    dimsImage: dimsImages
+                                    dimsImage: dimsImages,
+                                    pageNumber: pageIndex + 1,
+                                    onAspectRatioResolved: { _ in
+                                        #if os(iOS)
+                                        if !scrollBridge.isUserInteracting,
+                                           pageID != currentVisiblePage,
+                                           let frame = scrollPosition.pageFrames[pageID],
+                                           frame.maxY < 0 {
+                                            viewportPosition.preservePosition(of: currentVisiblePage)
+                                        }
+                                        #endif
+                                    }
                                 )
                                 .padding(.top, sectionOffset == 0 && pageIndex == 0 ? firstImageTopPadding : 0)
                                 .padding(.bottom, pageIndex == section.images.index(before: section.images.endIndex) ? lastImageBottomPadding : 0)
@@ -249,6 +261,8 @@ struct ReaderWholeBookContinuousView: View {
                 viewportPosition.reset()
                 appendTask?.cancel()
                 appendTask = nil
+                preloadTask?.cancel()
+                preloadTask = nil
                 sequence.cancelLoading()
             }
             .onChange(of: progressJumpRequest) { request in
@@ -483,8 +497,23 @@ struct ReaderWholeBookContinuousView: View {
             indices.formUnion(start...end)
         }
         let imageIDs = Set(indices.map { pages[$0].image.urlString })
-        guard imageIDs != loadableImageIDs else { return }
-        loadableImageIDs = imageIDs
+        if imageIDs != loadableImageIDs {
+            loadableImageIDs = imageIDs
+        }
+
+        if let anchorIndex = centers.max() {
+            let forwardIndices = ComicReaderViewModel.orderedPreloadIndices(
+                around: anchorIndex,
+                count: radius,
+                total: pages.count
+            )
+            let urlsToPreload = forwardIndices.map { pages[$0].image.urlString }
+            let decodeWidth = targetPixelWidth
+            preloadTask?.cancel()
+            preloadTask = Task(priority: .utility) {
+                await ReaderImageDecoder.preload(urlStrings: urlsToPreload, targetPixelWidth: decodeWidth)
+            }
+        }
     }
 
     private func requestNextChapterIfNeeded(visiblePage: ReaderWholeBookPageID) {

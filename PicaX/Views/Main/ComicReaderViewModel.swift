@@ -202,10 +202,12 @@ final class ComicReaderViewModel: ObservableObject {
         }
 
         let pageIndex = min(max(index, 0), images.count - 1)
-        let startIndex = max(pageIndex - boundedCount, 0)
-        let endIndex = min(pageIndex + boundedCount, images.count - 1)
-        let preloadItems = (startIndex...endIndex)
-            .filter { $0 != pageIndex }
+        let orderedIndices = Self.orderedPreloadIndices(
+            around: pageIndex,
+            count: boundedCount,
+            total: images.count
+        )
+        let preloadItems = orderedIndices
             .map { images[$0].urlString }
             .map { (urlString: $0, key: preloadKey(urlString: $0, targetPixelWidth: targetPixelWidth)) }
             .filter { !preloadedImageKeys.contains($0.key) }
@@ -359,6 +361,28 @@ final class ComicReaderViewModel: ObservableObject {
                 self.preloadedImageKeys.formUnion(preloadKeys)
             }
         }
+    }
+
+    nonisolated static func orderedPreloadIndices(around pageIndex: Int, count: Int, total: Int) -> [Int] {
+        guard total > 1, count > 0 else { return [] }
+        let center = min(max(pageIndex, 0), total - 1)
+        let maxOffset = min(count, total - 1)
+        var result: [Int] = []
+        result.reserveCapacity(min(count * 2, total - 1))
+
+        let forwardEnd = min(center + maxOffset, total - 1)
+        if center + 1 <= forwardEnd {
+            for index in (center + 1)...forwardEnd {
+                result.append(index)
+            }
+        }
+        let backwardStart = max(center - maxOffset, 0)
+        if backwardStart < center {
+            for index in stride(from: center - 1, through: backwardStart, by: -1) {
+                result.append(index)
+            }
+        }
+        return result
     }
 
     private func preloadKey(urlString: String, targetPixelWidth: Int?) -> String {

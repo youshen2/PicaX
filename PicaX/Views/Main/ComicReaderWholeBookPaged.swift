@@ -54,6 +54,7 @@ struct ReaderWholeBookPagedView: View {
     @State private var sections: [ReaderWholeBookChapterSection]
     @State private var selectedItemID: String
     @State private var loadableImageIDs = Set<String>()
+    @State private var preloadTask: Task<Void, Never>?
     @State private var isLoadingNextChapter = false
     @State private var nextChapterError: String?
     @State private var appendTask: Task<Void, Never>?
@@ -181,6 +182,8 @@ struct ReaderWholeBookPagedView: View {
             .onDisappear {
                 appendTask?.cancel()
                 appendTask = nil
+                preloadTask?.cancel()
+                preloadTask = nil
             }
             .onChange(of: sections.count) { _ in
                 guard pendingForwardTurn else { return }
@@ -249,7 +252,8 @@ struct ReaderWholeBookPagedView: View {
                     containerSize: displaySize,
                     isLoadAllowed: loadableImageIDs.contains(section.images[pageIndex].urlString),
                     zoomConfiguration: zoomConfiguration,
-                    dimsImage: dimsImages
+                    dimsImage: dimsImages,
+                    pageNumber: pageIndex + 1
                 )
                 .frame(width: displaySize.width, height: displaySize.height)
                 .id(item.id)
@@ -326,8 +330,24 @@ struct ReaderWholeBookPagedView: View {
             guard case .page(let section, let pageIndex) = item else { return nil }
             return section.images[pageIndex].urlString
         })
-        guard imageIDs != loadableImageIDs else { return }
-        loadableImageIDs = imageIDs
+        if imageIDs != loadableImageIDs {
+            loadableImageIDs = imageIDs
+        }
+
+        let orderedIndices = ComicReaderViewModel.orderedPreloadIndices(
+            around: center,
+            count: radius,
+            total: items.count
+        )
+        let urlsToPreload: [String] = orderedIndices.compactMap { idx in
+            guard case .page(let section, let pageIndex) = items[idx] else { return nil }
+            return section.images[pageIndex].urlString
+        }
+        let decodeWidth = targetPixelWidth
+        preloadTask?.cancel()
+        preloadTask = Task(priority: .utility) {
+            await ReaderImageDecoder.preload(urlStrings: urlsToPreload, targetPixelWidth: decodeWidth)
+        }
     }
 
     private func turnPage(_ direction: ReaderPageTurnDirection, proxy: ScrollViewProxy, animated: Bool) {

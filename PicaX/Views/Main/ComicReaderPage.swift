@@ -869,6 +869,7 @@ struct ComicReaderPage: View {
                                 isLoadAllowed: continuousLoadableImageIDs.contains(images[index].urlString),
                                 zoomConfiguration: readerZoomConfiguration,
                                 dimsImage: dimsReaderImages,
+                                pageNumber: index + 1,
                                 onAspectRatioResolved: { aspectRatio in
                                     let sourceScrollY = continuousScrollTracker.scrollY
                                     if let adjustedY = continuousScrollTracker.updateAspectRatio(
@@ -1142,7 +1143,6 @@ struct ComicReaderPage: View {
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .background(Color.black)
                     .environment(\.layoutDirection, readerReadingMode == .rightToLeft ? .rightToLeft : .leftToRight)
-                    .ignoresSafeArea(.container)
                     .readerInteractionGesture(
                         size: geometry.size,
                         mode: readerUIToggleMode,
@@ -1165,7 +1165,7 @@ struct ComicReaderPage: View {
                             }
                         }
                     )
-                    .readerAutoPaging(isEnabled: isAutoPaging, interval: boundedAutoPageInterval) {
+                    .readerAutoPaging(isEnabled: isAutoPaging && !isChapterSheetPresented, interval: boundedAutoPageInterval) {
                         handleAutoPageTick(images: images, targetPixelWidth: targetPixelWidth) { pageIndex in
                             setPagedPageIndex(pageIndex, animated: false)
                             if pageIndex == images.count, pagedCommentPageIndex(for: images) != nil {
@@ -1200,6 +1200,7 @@ struct ComicReaderPage: View {
                     }
             }
         }
+        .ignoresSafeArea(.container)
     }
 
     @ViewBuilder
@@ -1292,7 +1293,7 @@ struct ComicReaderPage: View {
                             }
                         }
                     )
-                    .readerAutoPaging(isEnabled: isAutoPaging, interval: boundedAutoPageInterval) {
+                    .readerAutoPaging(isEnabled: isAutoPaging && !isChapterSheetPresented, interval: boundedAutoPageInterval) {
                         handleAutoPageTick(images: images, targetPixelWidth: targetPixelWidth) { pageIndex in
                             setPagedPageIndex(pageIndex, animated: false)
                             if pageIndex == images.count, pagedCommentPageIndex(for: images) != nil {

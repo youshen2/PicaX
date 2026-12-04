@@ -15,6 +15,7 @@ extension View {
             self
                 .navigationBarHidden(hidesNavigationBar)
                 .statusBarHidden(hidesStatusBar)
+                .preferredColorScheme(.dark)
         }
         #else
         self

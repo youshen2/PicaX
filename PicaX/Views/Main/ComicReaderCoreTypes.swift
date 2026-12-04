@@ -19,10 +19,57 @@ struct ReaderPagingScrollModifier: ViewModifier {
         if #available(iOS 17.0, *) {
             content.scrollTargetBehavior(.paging)
         } else {
+            #if os(iOS)
+            content.background(ReaderLegacyPagingScrollViewEnabler())
+            #else
             content
+            #endif
         }
     }
 }
+
+#if os(iOS)
+private struct ReaderLegacyPagingScrollViewEnabler: UIViewRepresentable {
+    func makeUIView(context: Context) -> EnablerView {
+        EnablerView()
+    }
+
+    func updateUIView(_ uiView: EnablerView, context: Context) {
+        uiView.enablePagingIfNeeded()
+    }
+
+    final class EnablerView: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            enablePagingIfNeeded()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            enablePagingIfNeeded()
+        }
+
+        func enablePagingIfNeeded() {
+            var ancestor: UIView? = superview
+            while let current = ancestor {
+                if let scrollView = current as? UIScrollView {
+                    if !scrollView.isPagingEnabled {
+                        scrollView.isPagingEnabled = true
+                    }
+                    return
+                }
+                if let childScrollView = current.subviews.compactMap({ $0 as? UIScrollView }).first {
+                    if !childScrollView.isPagingEnabled {
+                        childScrollView.isPagingEnabled = true
+                    }
+                    return
+                }
+                ancestor = current.superview
+            }
+        }
+    }
+}
+#endif
 
 enum ReaderPageTurnDirection {
     case previous
