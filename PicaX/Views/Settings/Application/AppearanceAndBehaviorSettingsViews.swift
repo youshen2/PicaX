@@ -50,6 +50,7 @@ struct AppBehaviorSettingsView: View {
     @AppStorage(AppBehaviorSettingsKey.checksClipboardOnlyOnLaunch) private var checksClipboardOnlyOnLaunch = false
     @AppStorage(AppBehaviorSettingsKey.checksUpdatesOnLaunch) private var checksUpdatesOnLaunch = true
     @AppStorage(AppBehaviorSettingsKey.marksImageContentAsSensitive) private var marksImageContentAsSensitive = false
+    @AppStorage(AppBehaviorSettingsKey.hapticsEnabled) private var hapticsEnabled = true
 
     var body: some View {
         List {
@@ -64,6 +65,14 @@ struct AppBehaviorSettingsView: View {
             } footer: {
                 Text("剪贴板检查会提示打开支持链接或 JM 车牌号。启动更新检查只会在发现新版本时提示，检查失败不会打断启动。")
             }
+
+            #if os(iOS)
+            Section {
+                Toggle("触感反馈", isOn: $hapticsEnabled)
+            } footer: {
+                Text("在收藏、翻章、添加书签、复制与滑动快捷操作时提供轻触反馈。")
+            }
+            #endif
 
             Section {
                 Toggle("图片页面标记为敏感内容", isOn: $marksImageContentAsSensitive)

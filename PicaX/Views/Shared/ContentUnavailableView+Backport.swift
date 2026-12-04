@@ -3,6 +3,7 @@ import SwiftUI
 struct ContentUnavailableTitleLabel: View {
     private let title: Text
     private let systemImage: String
+    @ScaledMetric(relativeTo: .largeTitle) private var iconSize: CGFloat = 42
 
     init(title: Text, systemImage: String) {
         self.title = title
@@ -10,16 +11,24 @@ struct ContentUnavailableTitleLabel: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .font(.system(size: 42, weight: .regular))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.secondary)
+        if #available(iOS 17.0, macOS 14.0, tvOS 17.0, watchOS 10.0, visionOS 1.0, *) {
+            Label {
+                title
+            } icon: {
+                Image(systemName: systemImage)
+            }
+        } else {
+            VStack(spacing: 12) {
+                Image(systemName: systemImage)
+                    .font(.system(size: iconSize, weight: .regular))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(.secondary)
 
-            title
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.primary)
-                .multilineTextAlignment(.center)
+                title
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.center)
+            }
         }
     }
 }

@@ -7,7 +7,7 @@ import AppKit
 
 struct ComicCopyActionButton: View {
     let item: ComicListItem
-    @State private var copiedAction: ComicCopyAction?
+    @State private var didCopy = false
 
     var body: some View {
         Group {
@@ -15,40 +15,41 @@ struct ComicCopyActionButton: View {
                 Button {
                     copy(action)
                 } label: {
-                    Label {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(action.title)
-                                .foregroundStyle(.primary)
+                    HStack(spacing: 10) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(action.title)
+                                    .foregroundStyle(.primary)
 
-                            Text(action.value)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+                                Text(action.value)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        } icon: {
+                            Image(systemName: didCopy ? "checkmark.circle.fill" : action.systemImage)
+                                .foregroundStyle(didCopy ? .green : item.accentColor)
+                                .frame(width: 24)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    } icon: {
-                        Image(systemName: action.systemImage)
-                            .foregroundStyle(item.accentColor)
-                            .frame(width: 24)
+
+                        if didCopy {
+                            Text("已复制")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.green)
+                                .transition(.opacity)
+                        }
                     }
+                    .animation(.easeInOut(duration: 0.2), value: didCopy)
                 }
                 .buttonStyle(.plain)
-                .alert(copiedAction?.copiedTitle ?? "已复制", isPresented: copiedBinding) {
-                    Button("好", role: .cancel) {}
-                } message: {
-                    Text(copiedAction?.value ?? "")
+                .task(id: didCopy) {
+                    guard didCopy else { return }
+                    try? await Task.sleep(nanoseconds: 1_600_000_000)
+                    guard !Task.isCancelled else { return }
+                    didCopy = false
                 }
-            }
-        }
-    }
-
-    private var copiedBinding: Binding<Bool> {
-        Binding {
-            copiedAction != nil
-        } set: { isPresented in
-            if !isPresented {
-                copiedAction = nil
             }
         }
     }
@@ -60,6 +61,7 @@ struct ComicCopyActionButton: View {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(action.value, forType: .string)
         #endif
-        copiedAction = action
+        AppHaptics.success()
+        didCopy = true
     }
 }

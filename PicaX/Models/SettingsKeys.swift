@@ -93,6 +93,7 @@ enum AppBehaviorSettingsKey {
     static let checksClipboardOnlyOnLaunch = "settings.appBehavior.checksClipboardOnlyOnLaunch"
     static let checksUpdatesOnLaunch = "settings.appBehavior.checksUpdatesOnLaunch"
     static let marksImageContentAsSensitive = "settings.appBehavior.marksImageContentAsSensitive"
+    static let hapticsEnabled = "settings.appBehavior.hapticsEnabled"
 }
 
 enum AppRecommendationSettingsKey {

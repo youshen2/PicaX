@@ -86,6 +86,7 @@ private extension PicaxPresentationDetent {
 }
 
 struct LabeledContent<Label: View, Content: View>: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let label: Label
     private let content: Content
 
@@ -118,13 +119,25 @@ struct LabeledContent<Label: View, Content: View>: View {
         #endif
     }
 
+    @ViewBuilder
     private var legacyContent: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            label
-            Spacer(minLength: 8)
-            content
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.trailing)
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 4) {
+                label
+                content
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+            }
+            .accessibilityElement(children: .combine)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                label
+                Spacer(minLength: 8)
+                content
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+            }
+            .accessibilityElement(children: .combine)
         }
     }
 }

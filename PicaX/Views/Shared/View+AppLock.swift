@@ -16,8 +16,20 @@ import UIKit
 
 private struct AppLockProtectionModifier: ViewModifier {
     @ObservedObject private var lock = AppLockService.shared
+    @AppStorage(AppAppearanceSettingsKey.colorScheme) private var colorScheme = AppAppearanceMode.system.rawValue
+
+    private var appearanceMode: AppAppearanceMode {
+        AppAppearanceMode(rawValue: colorScheme) ?? .system
+    }
+
     func body(content: Content) -> some View {
-        content.background(AppLockWindowBridge(lock: lock, isPresented: lock.shieldsContent))
+        content.background(
+            AppLockWindowBridge(
+                lock: lock,
+                isPresented: lock.shieldsContent,
+                appearanceMode: appearanceMode
+            )
+        )
     }
 }
 
@@ -25,8 +37,12 @@ private struct AppLockProtectionModifier: ViewModifier {
 private struct AppLockWindowBridge: UIViewRepresentable {
     let lock: AppLockService
     let isPresented: Bool
+    let appearanceMode: AppAppearanceMode
+
     func makeUIView(context: Context) -> AnchorView { AnchorView(lock: lock) }
-    func updateUIView(_ view: AnchorView, context: Context) { view.setPresented(isPresented) }
+    func updateUIView(_ view: AnchorView, context: Context) {
+        view.setPresented(isPresented, appearanceMode: appearanceMode)
+    }
     static func dismantleUIView(_ view: AnchorView, coordinator: Void) { view.tearDown() }
 
     final class AnchorView: UIView {
@@ -34,6 +50,7 @@ private struct AppLockWindowBridge: UIViewRepresentable {
         private var shield: UIWindow?
         private weak var previousKeyWindow: UIWindow?
         private var isPresented = false
+        private var appearanceMode: AppAppearanceMode = .system
 
         init(lock: AppLockService) {
             self.lock = lock
@@ -48,8 +65,9 @@ private struct AppLockWindowBridge: UIViewRepresentable {
             updateShield()
         }
 
-        func setPresented(_ presented: Bool) {
+        func setPresented(_ presented: Bool, appearanceMode: AppAppearanceMode) {
             isPresented = presented
+            self.appearanceMode = appearanceMode
             updateShield()
         }
 
@@ -71,6 +89,7 @@ private struct AppLockWindowBridge: UIViewRepresentable {
                 shield.backgroundColor = .systemBackground
                 self.shield = shield
             }
+            shield?.overrideUserInterfaceStyle = appearanceMode.uiInterfaceStyle
             if isPresented, shield?.isHidden == true {
                 previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
                 shield?.makeKeyAndVisible()
@@ -83,8 +102,27 @@ private struct AppLockWindowBridge: UIViewRepresentable {
     }
 }
 
+private extension AppAppearanceMode {
+    var uiInterfaceStyle: UIUserInterfaceStyle {
+        switch self {
+        case .system:
+            .unspecified
+        case .light:
+            .light
+        case .dark:
+            .dark
+        }
+    }
+}
+
 private struct AppLockScreen: View {
     @ObservedObject var lock: AppLockService
+    @AppStorage(AppAppearanceSettingsKey.colorScheme) private var colorScheme = AppAppearanceMode.system.rawValue
+
+    private var appearanceMode: AppAppearanceMode {
+        AppAppearanceMode(rawValue: colorScheme) ?? .system
+    }
+
     var body: some View {
         VStack(spacing: 20) {
             Image(systemName: "lock.fill").font(.largeTitle).accessibilityHidden(true)
@@ -101,6 +139,7 @@ private struct AppLockScreen: View {
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+        .preferredColorScheme(appearanceMode.colorScheme)
         .privacySensitive()
     }
 }

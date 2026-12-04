@@ -2,6 +2,20 @@ import SwiftUI
 
 extension View {
     @ViewBuilder
+    func picaxProminentCapsuleButtonStyle(tint: Color = .accentColor) -> some View {
+        if #available(iOS 26, macOS 26, visionOS 26, *) {
+            self
+                .buttonStyle(.glassProminent)
+                .tint(tint)
+        } else {
+            self
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(tint)
+        }
+    }
+
+    @ViewBuilder
     func glassProminentIfAvailable(tint: Color = .blue) -> some View {
         if #available(iOS 26, macOS 26, visionOS 26, *) {
             self.glassEffect(.regular.tint(tint).interactive(), in: .capsule)
