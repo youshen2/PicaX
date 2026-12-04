@@ -1,6 +1,15 @@
 import Foundation
 import ImageIO
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
+
+private struct CachedRemoteImageTaskID: Equatable {
+    let url: URL?
+    let maxPixelSize: Int?
+    let storesInCache: Bool
+}
 
 struct CachedRemoteImageView: View {
     let url: URL?
@@ -16,16 +25,16 @@ struct CachedRemoteImageView: View {
         Group {
             switch loadState {
             case .loading:
-                placeholder
+                loadingPlaceholder
             case .loaded(let image):
                 Image(picaxImage: image)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
             case .failed:
-                placeholder
+                failedPlaceholder
             }
         }
-        .task(id: "\(url?.absoluteString ?? "")-\(maxPixelSize ?? 0)-\(storesInCache)") {
+        .task(id: CachedRemoteImageTaskID(url: url, maxPixelSize: maxPixelSize, storesInCache: storesInCache)) {
             await load()
         }
     }
@@ -55,46 +64,62 @@ struct CachedRemoteImageView: View {
             )
             guard !Task.isCancelled else { return }
             loadState = .loaded(decodedImage.image)
+        } catch where error.isTaskCancellation {
+            return
         } catch {
+            guard !Task.isCancelled else { return }
             loadState = .failed
         }
     }
 
-    private var placeholder: some View {
+    private var loadingPlaceholder: some View {
         ZStack {
-            accentColor.opacity(0.12)
+            accentColor.opacity(0.10)
             Image(systemName: placeholderSystemImage)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(accentColor)
+                .font(.title3.weight(.medium))
+                .foregroundStyle(accentColor.opacity(0.6))
+        }
+    }
+
+    private var failedPlaceholder: some View {
+        ZStack {
+            accentColor.opacity(0.08)
+            Image(systemName: placeholderSystemImage == "photo" ? "exclamationmark.triangle" : placeholderSystemImage)
+                .font(.callout.weight(.medium))
+                .foregroundStyle(.secondary)
         }
     }
 }
 
 enum CoverColorSampler {
-    nonisolated(unsafe) private static let cache: NSCache<NSString, CachedCoverColor> = {
-        let cache = NSCache<NSString, CachedCoverColor>()
-        cache.countLimit = 256
-        return cache
-    }()
+    nonisolated private static let storage = CoverColorCacheStorage()
+    nonisolated private static let coalescer = AsyncRequestCoalescer<CachedCoverColor?>()
 
     nonisolated static func averageColor(url: URL?) async -> Color? {
         guard let url else { return nil }
-        let key = url.absoluteString as NSString
-        if let cachedColor = cache.object(forKey: key) {
+        let key = url.absoluteString
+        if let cachedColor = storage.color(forKey: key) {
             return color(from: cachedColor)
         }
 
         do {
-            let data = try await ImageCacheService.data(for: url)
-            guard let sample = await sampleComponents(data: data) else {
-                return nil
+            let sampledColor = try await coalescer.value(for: key, priority: .utility) {
+                let data = try await ImageCacheService.data(for: url)
+                guard let sample = await sampleComponents(data: data) else {
+                    return nil
+                }
+                return boostedAccentComponents(from: sample)
             }
-            let sampledColor = boostedAccentComponents(from: sample)
-            cache.setObject(sampledColor, forKey: key)
+            guard let sampledColor else { return nil }
+            storage.store(sampledColor, forKey: key)
             return color(from: sampledColor)
         } catch {
             return nil
         }
+    }
+
+    nonisolated static func clear() {
+        storage.removeAll()
     }
 
     private nonisolated static func sampleComponents(data: Data) async -> CoverRGBSample? {
@@ -222,6 +247,45 @@ private final class CachedCoverColor: NSObject, @unchecked Sendable {
     }
 }
 
+nonisolated private final class CoverColorCacheStorage: @unchecked Sendable {
+    private let cache: NSCache<NSString, CachedCoverColor> = {
+        let cache = NSCache<NSString, CachedCoverColor>()
+        cache.countLimit = 256
+        return cache
+    }()
+
+    init() {
+        NotificationCenter.default.addObserver(
+            forName: .picaxImageMemoryCacheShouldClear,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.removeAll()
+        }
+        #if os(iOS)
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.removeAll()
+        }
+        #endif
+    }
+
+    func color(forKey key: String) -> CachedCoverColor? {
+        cache.object(forKey: key as NSString)
+    }
+
+    func store(_ color: CachedCoverColor, forKey key: String) {
+        cache.setObject(color, forKey: key as NSString)
+    }
+
+    func removeAll() {
+        cache.removeAllObjects()
+    }
+}
+
 private enum CachedRemoteImageLoadState {
     case loading
     case loaded(PicaXPlatformImage)
@@ -232,60 +296,107 @@ private struct CachedDecodedRemoteImage: @unchecked Sendable {
     let image: PicaXPlatformImage
 }
 
-private enum CachedRemoteImageMemoryCache {
-    nonisolated(unsafe) private static let cache: NSCache<NSString, PicaXPlatformImage> = {
+nonisolated private final class CachedRemoteImageMemoryCacheStorage: @unchecked Sendable {
+    static let shared = CachedRemoteImageMemoryCacheStorage()
+
+    private let cache: NSCache<NSString, PicaXPlatformImage> = {
         let cache = NSCache<NSString, PicaXPlatformImage>()
-        cache.countLimit = 160
-        cache.totalCostLimit = 96 * 1024 * 1024
+        let preset = ImageMemoryCachePreset.current()
+        cache.countLimit = preset.remoteCountLimit
+        cache.totalCostLimit = preset.remoteCostLimitBytes
         return cache
     }()
 
-    nonisolated static func image(for key: String) -> CachedDecodedRemoteImage? {
+    private init() {
+        NotificationCenter.default.addObserver(
+            forName: .picaxImageMemoryCacheShouldClear,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.removeAll()
+        }
+        NotificationCenter.default.addObserver(
+            forName: .picaxImageMemoryCacheLimitsDidChange,
+            object: nil,
+            queue: nil
+        ) { [weak self] notification in
+            let rawValue = notification.userInfo?["preset"] as? String ?? ""
+            let preset = ImageMemoryCachePreset(rawValue: rawValue) ?? ImageMemoryCachePreset.current()
+            self?.applyLimits(preset: preset)
+        }
+        #if os(iOS)
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.removeAll()
+        }
+        #endif
+    }
+
+    func removeAll() {
+        cache.removeAllObjects()
+    }
+
+    func applyLimits(preset: ImageMemoryCachePreset) {
+        cache.countLimit = preset.remoteCountLimit
+        cache.totalCostLimit = preset.remoteCostLimitBytes
+    }
+
+    func image(for key: String) -> CachedDecodedRemoteImage? {
         guard let image = cache.object(forKey: key as NSString) else {
             return nil
         }
         return CachedDecodedRemoteImage(image: image)
     }
 
-    nonisolated static func store(_ decodedImage: CachedDecodedRemoteImage, key: String) {
+    func store(_ decodedImage: CachedDecodedRemoteImage, key: String) {
         cache.setObject(decodedImage.image, forKey: key as NSString, cost: decodedImage.image.picaxEstimatedMemoryCost)
     }
 }
 
 private enum CachedRemoteImageDecoder {
+    nonisolated private static let decodeCoalescer = AsyncRequestCoalescer<CachedDecodedRemoteImage>()
+
     nonisolated static func cachedImage(url: URL, storesInCache: Bool, maxPixelSize: Int?) -> CachedDecodedRemoteImage? {
         guard usesMemoryCache(url: url, storesInCache: storesInCache) else { return nil }
-        return CachedRemoteImageMemoryCache.image(for: cacheKey(url: url, storesInCache: storesInCache, maxPixelSize: maxPixelSize))
+        return CachedRemoteImageMemoryCacheStorage.shared.image(for: cacheKey(url: url, storesInCache: storesInCache, maxPixelSize: maxPixelSize))
     }
 
     nonisolated static func image(url: URL, storesInCache: Bool, maxPixelSize: Int?) async throws -> CachedDecodedRemoteImage {
         let usesMemoryCache = usesMemoryCache(url: url, storesInCache: storesInCache)
         let cacheKey = cacheKey(url: url, storesInCache: storesInCache, maxPixelSize: maxPixelSize)
-        if usesMemoryCache, let cached = CachedRemoteImageMemoryCache.image(for: cacheKey) {
+        if usesMemoryCache, let cached = CachedRemoteImageMemoryCacheStorage.shared.image(for: cacheKey) {
             return cached
         }
 
-        var data = try await ImageCacheService.data(for: url, storesInCache: storesInCache)
-        guard !Task.isCancelled else { throw CancellationError() }
-        let decoded: CachedDecodedRemoteImage
-        var shouldRepairDiskCache = false
-        do {
-            decoded = try await decode(data: data, maxPixelSize: maxPixelSize)
-        } catch where error.isTaskCancellation {
-            throw error
-        } catch {
-            guard storesInCache else { throw error }
-            ImageCacheService.removeCachedImageData(for: url)
-            data = try await ImageCacheService.data(for: url, storesInCache: false)
+        let decoded = try await decodeCoalescer.value(for: cacheKey) {
+            var data = try await ImageCacheService.data(for: url, storesInCache: storesInCache)
             guard !Task.isCancelled else { throw CancellationError() }
-            decoded = try await decode(data: data, maxPixelSize: maxPixelSize)
-            shouldRepairDiskCache = true
-        }
-        if shouldRepairDiskCache {
-            ImageCacheService.storeDecodedImageData(data, for: url)
+            let image: CachedDecodedRemoteImage
+            var shouldRepairDiskCache = false
+            do {
+                image = try await decode(data: data, maxPixelSize: maxPixelSize)
+            } catch where error.isTaskCancellation {
+                throw error
+            } catch {
+                guard storesInCache else { throw error }
+                ImageCacheService.removeCachedImageData(for: url)
+                data = try await ImageCacheService.data(for: url, storesInCache: false)
+                guard !Task.isCancelled else { throw CancellationError() }
+                image = try await decode(data: data, maxPixelSize: maxPixelSize)
+                shouldRepairDiskCache = true
+            }
+            if shouldRepairDiskCache {
+                Task.detached(priority: .utility) {
+                    ImageCacheService.storeDecodedImageData(data, for: url)
+                }
+            }
+            return image
         }
         if usesMemoryCache {
-            CachedRemoteImageMemoryCache.store(decoded, key: cacheKey)
+            CachedRemoteImageMemoryCacheStorage.shared.store(decoded, key: cacheKey)
         }
         return decoded
     }
@@ -293,7 +404,9 @@ private enum CachedRemoteImageDecoder {
     private nonisolated static func decode(data: Data, maxPixelSize: Int?) async throws -> CachedDecodedRemoteImage {
         let task = Task.detached(priority: .utility) {
             try Task.checkCancellation()
-            let image = downsampledImage(data: data, maxPixelSize: maxPixelSize) ?? PicaXPlatformImage.picaxImage(data: data)
+            let image = downsampledImage(data: data, maxPixelSize: maxPixelSize)
+                ?? eagerlyDecodedImage(data: data)
+                ?? PicaXPlatformImage.picaxImage(data: data)
             guard let image else {
                 throw URLError(.cannotDecodeContentData)
             }
@@ -321,6 +434,20 @@ private enum CachedRemoteImageDecoder {
         ]
 
         guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return PicaXPlatformImage.picaxImage(cgImage: cgImage)
+    }
+
+    private nonisolated static func eagerlyDecodedImage(data: Data) -> PicaXPlatformImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            return nil
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceShouldCache: true,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let cgImage = CGImageSourceCreateImageAtIndex(source, 0, options as CFDictionary) else {
             return nil
         }
         return PicaXPlatformImage.picaxImage(cgImage: cgImage)

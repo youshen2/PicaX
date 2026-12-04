@@ -2,6 +2,11 @@ import CryptoKit
 import Foundation
 import ImageIO
 
+extension Notification.Name {
+    nonisolated static let picaxImageMemoryCacheShouldClear = Notification.Name("picax.imageMemoryCacheShouldClear")
+    nonisolated static let picaxImageMemoryCacheLimitsDidChange = Notification.Name("picax.imageMemoryCacheLimitsDidChange")
+}
+
 struct ImageCacheUsage: Equatable, Sendable {
     let memoryBytes: Int
     let diskBytes: Int
@@ -11,13 +16,38 @@ struct ImageCacheUsage: Equatable, Sendable {
     }
 }
 
+nonisolated private final class SharedByteCountFormatter: @unchecked Sendable {
+    static let shared = SharedByteCountFormatter()
+
+    private let lock = NSLock()
+    private let formatter: ByteCountFormatter = {
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        formatter.countStyle = .file
+        return formatter
+    }()
+
+    func string(fromByteCount bytes: Int64) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return formatter.string(fromByteCount: bytes)
+    }
+}
+
 enum ImageCacheService {
     nonisolated static let defaultMaxDiskSizeMB = 400
-    nonisolated private static let lock = NSLock()
+    nonisolated private static let stateLock = NSLock()
+    nonisolated private static let diskLock = NSLock()
     nonisolated(unsafe) private static var diskCapacityBytes = defaultMaxDiskSizeMB * 1024 * 1024
-    nonisolated(unsafe) private static var isStoreTrimScheduled = false
-    private static var activeTrimTask: Task<Void, Never>?
+    nonisolated(unsafe) private static var activeTrimTask: Task<Void, Never>?
+    nonisolated(unsafe) private static var scheduledTrimTask: Task<Void, Never>?
     nonisolated private static let requestCoalescer = AsyncRequestCoalescer<Data>()
+    nonisolated private static let cachedDirectoryURL: URL = {
+        let baseURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return baseURL.appendingPathComponent("ImageCache", isDirectory: true)
+    }()
+
     @MainActor
     @discardableResult
     static func configure(defaults: UserDefaults = .standard) -> Task<Void, Never> {
@@ -29,28 +59,53 @@ enum ImageCacheService {
         let diskCapacity = max(storedSize, 50) * 1024 * 1024
         URLCache.shared.removeAllCachedResponses()
         URLCache.shared = URLCache(memoryCapacity: 0, diskCapacity: 0)
-        withDiskCacheLock {
-            diskCapacityBytes = diskCapacity
-            prepareDiskCacheDirectoryLocked()
-        }
-        activeTrimTask?.cancel()
+
         let trimTask = Task.detached(priority: .utility) {
             guard !Task.isCancelled else { return }
             withDiskCacheLock {
+                prepareDiskCacheDirectoryLocked()
                 trimDiskCacheIfNeededLocked()
             }
         }
-        activeTrimTask = trimTask
+        withStateLock {
+            diskCapacityBytes = diskCapacity
+            activeTrimTask?.cancel()
+            scheduledTrimTask?.cancel()
+            scheduledTrimTask = nil
+            activeTrimTask = trimTask
+        }
+        applyMemoryCachePreset(defaults: defaults)
         return trimTask
     }
 
     @MainActor
-    static func clear() async {
-        activeTrimTask?.cancel()
+    static func applyMemoryCachePreset(defaults: UserDefaults = .standard) {
+        let preset = ImageMemoryCachePreset.current(defaults: defaults)
+        NotificationCenter.default.post(
+            name: .picaxImageMemoryCacheLimitsDidChange,
+            object: nil,
+            userInfo: ["preset": preset.rawValue]
+        )
+    }
+
+    @MainActor
+    static func clearMemoryCaches() {
         URLCache.shared.removeAllCachedResponses()
+        NotificationCenter.default.post(name: .picaxImageMemoryCacheShouldClear, object: nil)
+    }
+
+    @MainActor
+    static func clear() async {
+        withStateLock {
+            activeTrimTask?.cancel()
+            activeTrimTask = nil
+            scheduledTrimTask?.cancel()
+            scheduledTrimTask = nil
+        }
+        clearMemoryCaches()
         await Task.detached(priority: .utility) {
             withDiskCacheLock {
-                let directoryURL = cacheDirectoryURL
+                let directoryURL = cachedDirectoryURL
                 try? FileManager.default.removeItem(at: directoryURL)
                 prepareDiskCacheDirectoryLocked()
             }
@@ -70,20 +125,23 @@ enum ImageCacheService {
     }
 
     nonisolated static func formattedSize(_ bytes: Int64) -> String {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useKB, .useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter.string(fromByteCount: bytes)
+        SharedByteCountFormatter.shared.string(fromByteCount: bytes)
     }
 
     nonisolated static func data(for url: URL, storesInCache: Bool = true) async throws -> Data {
         if let fileURL = url.picaxLocalFileURL {
             return try await localFileData(for: fileURL)
         }
-        let key = "\(url.absoluteString)#cache=\(storesInCache)"
-        return try await requestCoalescer.value(for: key) {
+        if storesInCache, let cachedData = await cachedImageData(for: url) {
+            return cachedData
+        }
+        let data = try await requestCoalescer.value(for: url.absoluteString) {
             try await loadRemoteData(for: url, storesInCache: storesInCache)
         }
+        if storesInCache {
+            scheduleStoreImageData(data, for: url)
+        }
+        return data
     }
 
     private nonisolated static func loadRemoteData(
@@ -97,9 +155,6 @@ enum ImageCacheService {
             let data = try await EhentaiLazyImageResolver.shared.data(for: url)
             guard isDecodableImageData(data) else {
                 throw URLError(.cannotDecodeContentData)
-            }
-            if storesInCache {
-                await storeImageData(data, for: url)
             }
             return data
         }
@@ -120,9 +175,6 @@ enum ImageCacheService {
         guard isDecodableImageData(data) else {
             throw URLError(.cannotDecodeContentData)
         }
-        if storesInCache {
-            await storeImageData(data, for: url)
-        }
         return data
     }
 
@@ -132,16 +184,11 @@ enum ImageCacheService {
               isDecodableImageData(data) else {
             return
         }
-        prepareDiskCacheDirectoryLocked()
         let fileURL = cacheFileURL(for: url)
-        try? data.write(to: fileURL, options: [.atomic])
-        touchCacheFileLocked(fileURL)
-        let shouldScheduleTrim = withDiskCacheLock {
-            guard !isStoreTrimScheduled else { return false }
-            isStoreTrimScheduled = true
-            return true
+        withDiskCacheLock {
+            prepareDiskCacheDirectoryLocked()
+            try? data.write(to: fileURL, options: [.atomic])
         }
-        guard shouldScheduleTrim else { return }
         scheduleStoreTrim()
     }
 
@@ -181,10 +228,16 @@ enum ImageCacheService {
         }.value
     }
 
-    private nonisolated static func storeImageData(_ data: Data, for url: URL) async {
-        await Task.detached(priority: .utility) {
+    private nonisolated static func scheduleStoreImageData(_ data: Data, for url: URL) {
+        let fileURL = cacheFileURL(for: url)
+        guard url.picaxLocalFileURL == nil,
+              url.picaxSupportsURLCache,
+              !FileManager.default.fileExists(atPath: fileURL.path) else {
+            return
+        }
+        Task.detached(priority: .utility) {
             storeDecodedImageData(data, for: url)
-        }.value
+        }
     }
 
     private nonisolated static func diskCachedImageData(for url: URL) -> Data? {
@@ -197,14 +250,13 @@ enum ImageCacheService {
             return nil
         }
 
-        guard let data = try? Data(contentsOf: fileURL), isDecodableImageData(data) else {
+        guard let data = try? Data(contentsOf: fileURL), !data.isEmpty else {
             withDiskCacheLock {
                 try? FileManager.default.removeItem(at: fileURL)
             }
             return nil
         }
 
-        touchCacheFileLocked(fileURL)
         return data
     }
 
@@ -216,57 +268,61 @@ enum ImageCacheService {
         return CGImageSourceGetCount(source) > 0
     }
 
-    private nonisolated static func withDiskCacheLock<T>(_ body: () throws -> T) rethrows -> T {
-        lock.lock()
-        defer { lock.unlock() }
+    private nonisolated static func withStateLock<T>(_ body: () throws -> T) rethrows -> T {
+        stateLock.lock()
+        defer { stateLock.unlock() }
         return try body()
     }
 
-    private nonisolated static func scheduleStoreTrim() {
-        Task.detached(priority: .utility) {
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            withDiskCacheLock {
-                defer { isStoreTrimScheduled = false }
-                trimDiskCacheIfNeededLocked()
-            }
-        }
+    private nonisolated static func withDiskCacheLock<T>(_ body: () throws -> T) rethrows -> T {
+        diskLock.lock()
+        defer { diskLock.unlock() }
+        return try body()
     }
 
-    private nonisolated static var cacheDirectoryURL: URL {
-        let baseURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
-            ?? FileManager.default.temporaryDirectory
-        return baseURL.appendingPathComponent("ImageCache", isDirectory: true)
+    private nonisolated static func currentDiskCapacityBytes() -> Int {
+        withStateLock { diskCapacityBytes }
+    }
+
+    private nonisolated static func scheduleStoreTrim() {
+        withStateLock {
+            guard scheduledTrimTask == nil else { return }
+            scheduledTrimTask = Task.detached(priority: .utility) {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                withStateLock {
+                    scheduledTrimTask = nil
+                }
+                guard !Task.isCancelled else { return }
+                withDiskCacheLock {
+                    trimDiskCacheIfNeededLocked()
+                }
+            }
+        }
     }
 
     private nonisolated static func cacheFileURL(for url: URL) -> URL {
         let digest = SHA256.hash(data: Data(url.absoluteString.utf8))
             .map { String(format: "%02x", $0) }
             .joined()
-        return cacheDirectoryURL.appendingPathComponent(digest, isDirectory: false)
+        return cachedDirectoryURL.appendingPathComponent(digest, isDirectory: false)
     }
 
     private nonisolated static func prepareDiskCacheDirectoryLocked() {
-        try? FileManager.default.createDirectory(at: cacheDirectoryURL, withIntermediateDirectories: true)
-    }
-
-    private nonisolated static func touchCacheFileLocked(_ fileURL: URL) {
-        try? FileManager.default.setAttributes(
-            [.modificationDate: Date()],
-            ofItemAtPath: fileURL.path
-        )
+        try? FileManager.default.createDirectory(at: cachedDirectoryURL, withIntermediateDirectories: true)
     }
 
     private nonisolated static func trimDiskCacheIfNeededLocked() {
         guard !Task.isCancelled else { return }
+        let capacity = Int64(currentDiskCapacityBytes())
         let files = cacheFilesLocked()
         var totalBytes = files.reduce(Int64(0)) { $0 + $1.byteCount }
-        guard totalBytes > Int64(diskCapacityBytes) else { return }
+        guard totalBytes > capacity else { return }
 
         for file in files.sorted(by: { $0.modificationDate < $1.modificationDate }) {
             guard !Task.isCancelled else { return }
             try? FileManager.default.removeItem(at: file.url)
             totalBytes -= file.byteCount
-            if totalBytes <= Int64(diskCapacityBytes) {
+            if totalBytes <= capacity {
                 break
             }
         }
@@ -279,7 +335,7 @@ enum ImageCacheService {
     private nonisolated static func cacheFilesLocked() -> [DiskCacheFile] {
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
         let urls = (try? FileManager.default.contentsOfDirectory(
-            at: cacheDirectoryURL,
+            at: cachedDirectoryURL,
             includingPropertiesForKeys: Array(keys),
             options: [.skipsHiddenFiles]
         )) ?? []

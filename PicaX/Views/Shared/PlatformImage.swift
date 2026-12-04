@@ -47,7 +47,21 @@ extension PicaXPlatformImage {
     }
 
     nonisolated var picaxEstimatedMemoryCost: Int {
-        guard let cgImage = picaxCGImage else { return 0 }
+        #if os(iOS)
+        guard let cgImage else { return 0 }
         return cgImage.bytesPerRow * cgImage.height
+        #elseif os(macOS)
+        for rep in representations {
+            if let bitmapRep = rep as? NSBitmapImageRep {
+                return bitmapRep.bytesPerRow * bitmapRep.pixelsHigh
+            }
+            if rep.pixelsWide > 0 && rep.pixelsHigh > 0 {
+                return rep.pixelsWide * rep.pixelsHigh * 4
+            }
+        }
+        let width = Int(ceil(size.width))
+        let height = Int(ceil(size.height))
+        return max(width * height * 4, 0)
+        #endif
     }
 }
