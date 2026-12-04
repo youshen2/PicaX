@@ -1,9 +1,9 @@
 import SwiftUI
 
 struct ExploreSettingsView: View {
-    @AppStorage("settings.explore.defaultPlatform") private var defaultPlatformID = ComicPlatform.picacg.rawValue
-    @AppStorage("settings.explore.rememberSelectedPlatform") private var rememberSelectedPlatform = true
-    @AppStorage("settings.explore.lastSelectedPlatform") private var lastSelectedPlatformID = ComicPlatform.picacg.rawValue
+    @AppStorage(ExploreSettingsKey.defaultPlatform) private var defaultPlatformID = ComicPlatform.picacg.rawValue
+    @AppStorage(ExploreSettingsKey.rememberSelectedPlatform) private var rememberSelectedPlatform = true
+    @AppStorage(ExploreSettingsKey.lastSelectedPlatform) private var lastSelectedPlatformID = ComicPlatform.picacg.rawValue
 
     var body: some View {
         List {
@@ -21,7 +21,9 @@ struct ExploreSettingsView: View {
         .picaxInsetGroupedListStyle()
         .navigationTitle("发现页")
         .picaxHidesTabBar()
-        .onChange(of: rememberSelectedPlatform, perform: updateRememberedPlatform)
+        .picaxOnChange(of: rememberSelectedPlatform) { _, newValue in
+            updateRememberedPlatform(newValue)
+        }
     }
 
     private func updateRememberedPlatform(_ remembersSelection: Bool) {

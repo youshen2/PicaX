@@ -13,10 +13,17 @@ struct SettingsRootContent: View {
             "内容与数据",
             routes: [.downloads, .history, .readingDuration, .blockingKeywords, .storage, .backup]
         )
+        #if os(iOS)
         settingsSection(
             "网络与应用",
             routes: [.appDisplay, .appBehavior, .watchConnectivity, .network, .about]
         )
+        #else
+        settingsSection(
+            "网络与应用",
+            routes: [.appDisplay, .appBehavior, .network, .about]
+        )
+        #endif
     }
 
     @ViewBuilder

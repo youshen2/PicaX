@@ -147,12 +147,17 @@ struct BackupSettingsView: View {
                 }
             )
         }
-        .alert(item: $operationResult) { result in
-            Alert(
-                title: Text(result.title),
-                message: Text(result.message),
-                dismissButton: .default(Text("好"))
-            )
+        .alert(
+            operationResult?.title ?? "",
+            isPresented: Binding(
+                get: { operationResult != nil },
+                set: { if !$0 { operationResult = nil } }
+            ),
+            presenting: operationResult
+        ) { _ in
+            Button("好", role: .cancel) {}
+        } message: { result in
+            Text(result.message)
         }
     }
 
@@ -318,12 +323,17 @@ private struct WebDAVSettingsView: View {
                 }
             )
         }
-        .alert(item: $operationResult) { result in
-            Alert(
-                title: Text(result.title),
-                message: Text(result.message),
-                dismissButton: .default(Text("好"))
-            )
+        .alert(
+            operationResult?.title ?? "",
+            isPresented: Binding(
+                get: { operationResult != nil },
+                set: { if !$0 { operationResult = nil } }
+            ),
+            presenting: operationResult
+        ) { _ in
+            Button("好", role: .cancel) {}
+        } message: { result in
+            Text(result.message)
         }
         .confirmationDialog(
             "删除远端备份？",

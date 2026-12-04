@@ -82,7 +82,11 @@ struct HomeSettingsView: View {
             } header: {
                 Text("排序")
             } footer: {
+                #if os(iOS)
                 Text("点按编辑后拖动项目调整首页显示顺序。")
+                #else
+                Text("拖动项目调整首页显示顺序。")
+                #endif
             }
         }
         .picaxInsetGroupedListStyle()
@@ -94,7 +98,9 @@ struct HomeSettingsView: View {
         }
         #endif
         .onAppear(perform: loadSectionOrder)
-        .onChange(of: sectionOrderRaw, perform: updateSectionOrder)
+        .picaxOnChange(of: sectionOrderRaw) { _, newValue in
+            updateSectionOrder(from: newValue)
+        }
     }
 
     private func moveSections(from source: IndexSet, to destination: Int) {

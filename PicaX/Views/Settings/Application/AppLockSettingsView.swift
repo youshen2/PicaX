@@ -6,7 +6,7 @@ struct AppLockSettingsView: View {
     @AppStorage(AppLockService.timeoutKey) private var timeout = 0
 
     var body: some View {
-        Form {
+        List {
             Section {
                 Toggle("应用锁", isOn: Binding(get: { lock.isEnabled }, set: { enabled in
                     Task { await lock.setEnabled(enabled) }
@@ -24,13 +24,23 @@ struct AppLockSettingsView: View {
                         Text("5 分钟").tag(300)
                         Text("15 分钟").tag(900)
                     }
-                    Button("立即锁定") { lock.lockNow() }
+                    Button("立即锁定") {
+                        AppHaptics.lightImpact()
+                        lock.lockNow()
+                    }
                 } footer: {
                     Text("离开应用时会立即遮挡内容，超过所选时间后再次打开需要解锁。")
                 }
             }
-            if let message = lock.errorMessage { Text(message).foregroundStyle(.secondary) }
+            if let message = lock.errorMessage {
+                Section {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
+        .picaxInsetGroupedListStyle()
         .navigationTitle("应用锁")
         .picaxHidesTabBar()
     }

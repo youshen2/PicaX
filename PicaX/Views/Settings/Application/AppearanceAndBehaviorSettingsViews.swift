@@ -46,6 +46,7 @@ struct AppDisplaySettingsView: View {
 }
 
 struct AppBehaviorSettingsView: View {
+    @AppStorage(AppBehaviorSettingsKey.defaultLaunchTab) private var defaultLaunchTabRaw = AppTab.home.rawValue
     @AppStorage(AppBehaviorSettingsKey.checksClipboardForComicLinks) private var checksClipboardForComicLinks = false
     @AppStorage(AppBehaviorSettingsKey.checksClipboardOnlyOnLaunch) private var checksClipboardOnlyOnLaunch = false
     @AppStorage(AppBehaviorSettingsKey.checksUpdatesOnLaunch) private var checksUpdatesOnLaunch = true
@@ -54,6 +55,17 @@ struct AppBehaviorSettingsView: View {
 
     var body: some View {
         List {
+            Section {
+                Picker("默认启动页面", selection: $defaultLaunchTabRaw) {
+                    ForEach(AppTab.allCases) { tab in
+                        Label(tab.title, systemImage: tab.systemImage)
+                            .tag(tab.rawValue)
+                    }
+                }
+            } footer: {
+                Text("下次启动应用时默认打开的底部标签页。")
+            }
+
             Section {
                 Toggle("检查剪贴板链接", isOn: $checksClipboardForComicLinks)
 

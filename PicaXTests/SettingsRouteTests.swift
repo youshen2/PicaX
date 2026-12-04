@@ -26,4 +26,12 @@ final class SettingsRouteTests: XCTestCase {
 
         XCTAssertEqual(matches, SettingsRoute.allCases)
     }
+
+    func testNewFeatureKeywordsMatchExpectedRoutes() {
+        XCTAssertTrue(SettingsRoute.appBehavior.matches("应用锁"))
+        XCTAssertTrue(SettingsRoute.appBehavior.matches("触感"))
+        XCTAssertTrue(SettingsRoute.appBehavior.matches("默认标签"))
+        XCTAssertTrue(SettingsRoute.reader.matches("屏幕常亮"))
+        XCTAssertTrue(SettingsRoute.storage.matches("内存缓存"))
+    }
 }

@@ -64,7 +64,7 @@ struct DownloadSettingsView: View {
 
             Section {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("ZIP 文件名格式")
+                    Text("导出文件名格式")
                         .font(.subheadline)
 
                     TextField(DownloadSettingsKey.defaultArchiveFileNameTemplate, text: $archiveFileNameTemplate)
@@ -79,7 +79,7 @@ struct DownloadSettingsView: View {
             } header: {
                 Text("导出")
             } footer: {
-                Text("留空时使用漫画标题。可用：{title}、{id}、{platform}、{date}。")
+                Text("适用于 ZIP 与 PDF 导出；留空时使用漫画标题。可用：{title}、{id}、{platform}、{date}。")
             }
 
             Section {
@@ -159,13 +159,13 @@ struct DownloadSettingsView: View {
         .navigationTitle("下载")
         .picaxHidesTabBar()
         #if os(iOS)
-        .onChange(of: showsProgressNotifications) { _ in
+        .picaxOnChange(of: showsProgressNotifications) { _, _ in
             downloadService.refreshProgressPresentation()
         }
-        .onChange(of: showsProgressLiveActivity) { _ in
+        .picaxOnChange(of: showsProgressLiveActivity) { _, _ in
             downloadService.refreshProgressPresentation()
         }
-        .onChange(of: progressNotificationUpdateIntervalSeconds) { _ in
+        .picaxOnChange(of: progressNotificationUpdateIntervalSeconds) { _, _ in
             downloadService.refreshProgressPresentation()
         }
         #endif

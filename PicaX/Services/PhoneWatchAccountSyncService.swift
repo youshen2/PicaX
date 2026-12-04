@@ -19,6 +19,26 @@ nonisolated private final class WatchConnectivityReply: @unchecked Sendable {
 final class PhoneWatchAccountSyncService: NSObject, ObservableObject {
     @Published private(set) var activationState: WCSessionActivationState = .notActivated
     @Published private(set) var lastErrorMessage: String?
+    @Published private(set) var lastSyncedAt: Date?
+
+    var isSupported: Bool {
+        WCSession.isSupported()
+    }
+
+    var isPaired: Bool {
+        guard WCSession.isSupported() else { return false }
+        return WCSession.default.isPaired
+    }
+
+    var isWatchAppInstalled: Bool {
+        guard WCSession.isSupported() else { return false }
+        return WCSession.default.isWatchAppInstalled
+    }
+
+    var isReachable: Bool {
+        guard WCSession.isSupported() else { return false }
+        return WCSession.default.isReachable
+    }
 
     private var latestSnapshot = WatchAccountSnapshot.empty
     private var syncTask: Task<Void, Never>?
@@ -80,6 +100,8 @@ final class PhoneWatchAccountSyncService: NSObject, ObservableObject {
 
         do {
             try session.updateApplicationContext(message)
+            lastErrorMessage = nil
+            lastSyncedAt = Date()
         } catch {
             lastErrorMessage = error.localizedDescription
         }

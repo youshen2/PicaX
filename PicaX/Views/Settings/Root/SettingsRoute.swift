@@ -16,7 +16,9 @@ enum SettingsRoute: String, CaseIterable, Hashable, Identifiable {
     case backup
     case appDisplay
     case appBehavior
+    #if os(iOS)
     case watchConnectivity
+    #endif
     case network
     case about
 
@@ -54,8 +56,10 @@ enum SettingsRoute: String, CaseIterable, Hashable, Identifiable {
             "显示"
         case .appBehavior:
             "App 行为"
+        #if os(iOS)
         case .watchConnectivity:
             "Watch 互联"
+        #endif
         case .network:
             "网络与代理"
         case .about:
@@ -95,8 +99,10 @@ enum SettingsRoute: String, CaseIterable, Hashable, Identifiable {
             "paintbrush"
         case .appBehavior:
             "gearshape"
+        #if os(iOS)
         case .watchConnectivity:
             "applewatch"
+        #endif
         case .network:
             "network"
         case .about:
@@ -134,9 +140,9 @@ enum SettingsRoute: String, CaseIterable, Hashable, Identifiable {
         case .comicDetail:
             ["封面颜色", "章节排序", "章节分区", "内容顺序"]
         case .reader:
-            ["自动翻页", "持续滚动", "点按翻页", "缩放", "预加载", "下一章", "浮动按钮", "状态栏", "页码", "亮度", "深色模式"]
+            ["自动翻页", "持续滚动", "点按翻页", "缩放", "预加载", "下一章", "浮动按钮", "状态栏", "页码", "亮度", "深色模式", "背景", "护眼", "屏幕常亮", "常亮", "滑块", "滚动隐藏"]
         case .downloads:
-            ["评论", "并发", "线程", "限速", "队列", "ZIP", "导出", "文件名", "章节屏蔽", "通知", "灵动岛"]
+            ["评论", "并发", "线程", "限速", "队列", "ZIP", "PDF", "导出", "文件名", "章节屏蔽", "通知", "灵动岛"]
         case .history:
             ["阅读进度", "记录", "清空"]
         case .readingDuration:
@@ -144,15 +150,17 @@ enum SettingsRoute: String, CaseIterable, Hashable, Identifiable {
         case .blockingKeywords:
             ["屏蔽", "黑名单", "关键词", "标签", "JM"]
         case .storage:
-            ["缓存", "图片缓存", "详情缓存", "空间", "清空缓存", "下载文件"]
+            ["缓存", "图片缓存", "内存缓存", "详情缓存", "空间", "清空缓存", "下载文件"]
         case .backup:
             ["WebDAV", "同步", "恢复", "导出", "导入", "备份文件"]
         case .appDisplay:
             ["深色", "浅色", "动画", "平滑过渡", "缩放"]
         case .appBehavior:
-            ["剪贴板", "启动", "更新", "敏感", "隐私", "截图", "录屏", "封面"]
+            ["剪贴板", "启动", "启动页", "默认标签", "更新", "敏感", "隐私", "截图", "录屏", "封面", "应用锁", "Face ID", "Touch ID", "密码", "触感"]
+        #if os(iOS)
         case .watchConnectivity:
             ["Watch", "Apple Watch", "手表", "同步", "阅读记录", "本地收藏", "稍后再读"]
+        #endif
         case .network:
             ["代理", "内置代理", "Proxy", "Clash", "YAML", "订阅", "节点", "SOCKS5", "Shadowsocks", "VMess", "Trojan", "主机", "端口", "连接", "重试"]
         case .about:
