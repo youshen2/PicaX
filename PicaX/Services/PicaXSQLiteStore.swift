@@ -487,6 +487,31 @@ enum PicaXSQLiteStore {
         }
     }
 
+    static func deleteLocalFavorite(itemID: String, folderID: String, notify: Bool = true) {
+        perform("delete local favorite") {
+            try db.execute(
+                "DELETE FROM local_favorites WHERE folder_id = ? AND id = ?",
+                bindings: [.text(folderID), .text(itemID)]
+            )
+        }
+        if notify {
+            NotificationCenter.default.post(name: .picaxLocalFavoritesDidChange, object: nil)
+        }
+    }
+
+    nonisolated static func localFavoriteFolderIDs(forItemID itemID: String) -> Set<String> {
+        do {
+            let rows = try db.dataRows(
+                "SELECT CAST(folder_id AS BLOB) FROM local_favorites WHERE id = ?",
+                bindings: [.text(itemID)]
+            )
+            return Set(rows.compactMap { String(data: $0, encoding: .utf8) })
+        } catch {
+            report(error, operation: "load local favorite folder IDs")
+            return []
+        }
+    }
+
     static func loadFollowUpdateRecords() -> [FollowUpdateRecord] {
         loadValues("SELECT value FROM follow_updates ORDER BY sort_date DESC")
     }

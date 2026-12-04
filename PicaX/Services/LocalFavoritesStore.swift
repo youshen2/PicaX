@@ -19,6 +19,18 @@ struct LocalFavoritesStore: Sendable {
         let stored = StoredLocalFavorite(item: item, favoriteDate: Date())
         PicaXSQLiteStore.upsertLocalFavorite(stored, folderID: folderID)
     }
+
+    func remove(item: ComicListItem, folderID: String) {
+        PicaXSQLiteStore.deleteLocalFavorite(itemID: "\(item.platform.id)-\(item.id)", folderID: folderID)
+    }
+
+    nonisolated func folderIDs(containing item: ComicListItem) -> Set<String> {
+        PicaXSQLiteStore.localFavoriteFolderIDs(forItemID: "\(item.platform.id)-\(item.id)")
+    }
+
+    nonisolated func contains(item: ComicListItem, folderID: String) -> Bool {
+        folderIDs(containing: item).contains(folderID)
+    }
 }
 
 struct StoredLocalFavorite: Codable, Sendable {

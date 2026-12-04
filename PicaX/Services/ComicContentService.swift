@@ -80,6 +80,14 @@ struct ComicContentService: Sendable {
         localStore.add(item: item, folderID: folder.id)
     }
 
+    func removeLocalFavorite(item: ComicListItem, folder: LocalFavoriteFolder) {
+        localStore.remove(item: item, folderID: folder.id)
+    }
+
+    nonisolated func localFavoriteFolderIDs(containing item: ComicListItem) -> Set<String> {
+        localStore.folderIDs(containing: item)
+    }
+
     func supportsPlatformFavorite(platform: ComicPlatform) -> Bool {
         switch platform {
         case .picacg, .nhentai, .eHentai, .jmComic, .htManga:
