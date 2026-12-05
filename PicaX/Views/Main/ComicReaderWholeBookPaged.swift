@@ -48,7 +48,7 @@ struct ReaderWholeBookPagedView: View {
     let displayScale: CGFloat
     let dualPageMode: ReaderDualPageMode
     let dualPageCoverSingle: Bool
-    let dualPageAlignsToFold: Bool
+    let dualPageSpineStyle: ReaderDualPageSpineStyle
     let backgroundColor: Color
     let zoomConfiguration: ReaderZoomConfiguration
     let dimsImages: Bool
@@ -100,7 +100,7 @@ struct ReaderWholeBookPagedView: View {
         displayScale: CGFloat,
         dualPageMode: ReaderDualPageMode = .automatic,
         dualPageCoverSingle: Bool = true,
-        dualPageAlignsToFold: Bool = true,
+        dualPageSpineStyle: ReaderDualPageSpineStyle = .seamless,
         backgroundColor: Color = .black,
         zoomConfiguration: ReaderZoomConfiguration,
         dimsImages: Bool,
@@ -137,7 +137,7 @@ struct ReaderWholeBookPagedView: View {
         self.displayScale = displayScale
         self.dualPageMode = dualPageMode
         self.dualPageCoverSingle = dualPageCoverSingle
-        self.dualPageAlignsToFold = dualPageAlignsToFold
+        self.dualPageSpineStyle = dualPageSpineStyle
         self.backgroundColor = backgroundColor
         self.zoomConfiguration = zoomConfiguration
         self.dimsImages = dimsImages
@@ -348,7 +348,7 @@ struct ReaderWholeBookPagedView: View {
                             readingMode: readingMode,
                             containerSize: displaySize,
                             duoMetrics: duoMetrics,
-                            alignsToFold: dualPageAlignsToFold,
+                            spineStyle: dualPageSpineStyle,
                             retryCount: retryCount,
                             retryInterval: retryInterval,
                             displayScale: displayScale,

@@ -20,6 +20,23 @@ private struct ReaderImageTaskID: Equatable {
     let isLoadAllowed: Bool
 }
 
+nonisolated enum ReaderImageHorizontalAlignment: Equatable, Sendable {
+    case center
+    case leading
+    case trailing
+
+    var swiftUIAlignment: Alignment {
+        switch self {
+        case .center:
+            .center
+        case .leading:
+            .leading
+        case .trailing:
+            .trailing
+        }
+    }
+}
+
 struct ReaderImageView: View {
     let image: ComicChapterImage
     let retryCount: Int
@@ -27,6 +44,8 @@ struct ReaderImageView: View {
     let targetPixelWidth: Int?
     var displayWidth: CGFloat? = nil
     var containerSize: CGSize? = nil
+    var horizontalAlignment: ReaderImageHorizontalAlignment = .center
+    var backgroundColor: Color = .black
     var isLoadAllowed = true
     let zoomConfiguration: ReaderZoomConfiguration
     let dimsImage: Bool
@@ -50,6 +69,8 @@ struct ReaderImageView: View {
                     imageID: self.image.urlString,
                     displayWidth: displayWidth,
                     containerSize: containerSize,
+                    horizontalAlignment: horizontalAlignment,
+                    backgroundColor: backgroundColor,
                     configuration: zoomConfiguration,
                     layoutAspectRatio: currentLayoutAspectRatio,
                     dimsImage: dimsImage
@@ -61,7 +82,7 @@ struct ReaderImageView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .background(Color.black)
+        .background(backgroundColor)
         .picaxSensitiveImageContent(image.url != nil)
         .transaction { transaction in
             transaction.animation = nil
@@ -204,6 +225,8 @@ struct ReaderZoomableImage: View {
     let imageID: String
     let displayWidth: CGFloat?
     let containerSize: CGSize?
+    var horizontalAlignment: ReaderImageHorizontalAlignment = .center
+    var backgroundColor: Color = .black
     let configuration: ReaderZoomConfiguration
     let layoutAspectRatio: Double?
     let dimsImage: Bool
@@ -219,6 +242,8 @@ struct ReaderZoomableImage: View {
                 ReaderPhotoViewImage(
                     image: image,
                     imageID: imageID,
+                    horizontalAlignment: horizontalAlignment,
+                    backgroundColor: backgroundColor,
                     configuration: configuration,
                     dimsImage: dimsImage
                 )
@@ -280,6 +305,8 @@ private struct ReaderImageDimmingModifier: ViewModifier {
 struct ReaderPhotoViewImage: UIViewRepresentable {
     let image: UIImage
     let imageID: String
+    var horizontalAlignment: ReaderImageHorizontalAlignment = .center
+    var backgroundColor: Color = .black
     let configuration: ReaderZoomConfiguration
     let dimsImage: Bool
 
@@ -288,7 +315,14 @@ struct ReaderPhotoViewImage: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: ReaderPhotoZoomView, context: Context) {
-        uiView.update(image: image, imageID: imageID, configuration: configuration, dimsImage: dimsImage)
+        uiView.update(
+            image: image,
+            imageID: imageID,
+            horizontalAlignment: horizontalAlignment,
+            backgroundColor: UIColor(backgroundColor),
+            configuration: configuration,
+            dimsImage: dimsImage
+        )
     }
 
     static func dismantleUIView(_ uiView: ReaderPhotoZoomView, coordinator: ()) {
@@ -301,6 +335,7 @@ final class ReaderPhotoZoomView: UIView, UIScrollViewDelegate, UIGestureRecogniz
     private let imageView = UIImageView()
     private var imageID = ""
     private var dimsImage = false
+    private var horizontalAlignment: ReaderImageHorizontalAlignment = .center
     private var configuration = ReaderZoomConfiguration(
         pinchEnabled: true,
         doubleTapEnabled: true,
@@ -321,11 +356,22 @@ final class ReaderPhotoZoomView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         setup()
     }
 
-    func update(image: UIImage, imageID: String, configuration: ReaderZoomConfiguration, dimsImage: Bool) {
+    func update(
+        image: UIImage,
+        imageID: String,
+        horizontalAlignment: ReaderImageHorizontalAlignment,
+        backgroundColor: UIColor,
+        configuration: ReaderZoomConfiguration,
+        dimsImage: Bool
+    ) {
         self.configuration = configuration
         self.dimsImage = dimsImage
         let didChangeImage = self.imageID != imageID
+        let didChangeAlignment = self.horizontalAlignment != horizontalAlignment
         self.imageID = imageID
+        self.horizontalAlignment = horizontalAlignment
+        self.backgroundColor = backgroundColor
+        scrollView.backgroundColor = backgroundColor
         if didChangeImage {
             resetZoom(animated: false)
         }
@@ -335,7 +381,7 @@ final class ReaderPhotoZoomView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         imageView.alpha = dimsImage ? 0.8 : 1
         configureGestures()
         configureZoomLimits()
-        if didChangeImage {
+        if didChangeImage || didChangeAlignment {
             setNeedsLayout()
         }
     }
@@ -476,7 +522,16 @@ final class ReaderPhotoZoomView: UIView, UIScrollViewDelegate, UIGestureRecogniz
 
     private func centerImageView() {
         let contentSize = scrollView.contentSize
-        let offsetX = max((bounds.width - contentSize.width) * 0.5, 0)
+        let leftoverWidth = max(bounds.width - contentSize.width, 0)
+        let offsetX: CGFloat
+        switch horizontalAlignment {
+        case .center:
+            offsetX = leftoverWidth * 0.5
+        case .leading:
+            offsetX = 0
+        case .trailing:
+            offsetX = leftoverWidth
+        }
         let offsetY = max((bounds.height - contentSize.height) * 0.5, 0)
         imageView.center = CGPoint(
             x: contentSize.width * 0.5 + offsetX,
@@ -545,6 +600,8 @@ final class ReaderPhotoZoomView: UIView, UIScrollViewDelegate, UIGestureRecogniz
 struct ReaderPhotoViewImage: View {
     let image: PicaXPlatformImage
     let imageID: String
+    var horizontalAlignment: ReaderImageHorizontalAlignment = .center
+    var backgroundColor: Color = .black
     let configuration: ReaderZoomConfiguration
     let dimsImage: Bool
 
@@ -553,7 +610,8 @@ struct ReaderPhotoViewImage: View {
             .resizable()
             .scaledToFit()
             .readerImageBrightnessReduction(dimsImage)
-            .background(Color.black)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: horizontalAlignment.swiftUIAlignment)
+            .background(backgroundColor)
     }
 }
 #endif

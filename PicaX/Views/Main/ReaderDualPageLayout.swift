@@ -187,7 +187,7 @@ struct ReaderDualPageSpreadView: View {
     let readingMode: ReaderReadingMode
     let containerSize: CGSize
     let duoMetrics: DuoViewportLayoutMetrics
-    let alignsToFold: Bool
+    let spineStyle: ReaderDualPageSpineStyle
     let retryCount: Int
     let retryInterval: Double
     let displayScale: CGFloat
@@ -205,15 +205,19 @@ struct ReaderDualPageSpreadView: View {
             HStack(spacing: 0) {
                 pageSlot(
                     pageIndex: pair.left,
-                    slotSize: CGSize(width: split.leadingWidth, height: containerSize.height)
+                    slotSize: CGSize(width: split.leadingWidth, height: containerSize.height),
+                    horizontalAlignment: .trailing
                 )
 
-                backgroundColor
-                    .frame(width: split.dividerWidth, height: containerSize.height)
+                if split.dividerWidth > 0 {
+                    backgroundColor
+                        .frame(width: split.dividerWidth, height: containerSize.height)
+                }
 
                 pageSlot(
                     pageIndex: pair.right,
-                    slotSize: CGSize(width: split.trailingWidth, height: containerSize.height)
+                    slotSize: CGSize(width: split.trailingWidth, height: containerSize.height),
+                    horizontalAlignment: .leading
                 )
             }
             .environment(\.layoutDirection, .leftToRight)
@@ -222,7 +226,8 @@ struct ReaderDualPageSpreadView: View {
         } else if images.indices.contains(spread.primaryPageIndex) {
             pageSlot(
                 pageIndex: spread.primaryPageIndex,
-                slotSize: containerSize
+                slotSize: containerSize,
+                horizontalAlignment: .center
             )
             .frame(width: containerSize.width, height: containerSize.height)
             .background(backgroundColor)
@@ -230,25 +235,49 @@ struct ReaderDualPageSpreadView: View {
     }
 
     private var resolvedSplitGeometry: DuoBookSplitGeometry? {
-        if alignsToFold {
+        switch spineStyle {
+        case .seamless:
             return duoMetrics.bookSplitGeometry(
                 includeInactiveFold: true,
-                defaultGap: 4,
+                defaultGap: 0,
+                minimumPhysicalGap: 0
+            ).map { split in
+                // Even when half-folded on continuous OLED, seamless book mode joins both pages at the crease.
+                let halfTotal = split.totalWidth
+                let centerX = split.leadingWidth + split.dividerWidth / 2
+                let leadingWidth = max(centerX, 0)
+                let trailingWidth = max(halfTotal - leadingWidth, 0)
+                return DuoBookSplitGeometry(
+                    leadingWidth: leadingWidth,
+                    dividerWidth: 0,
+                    trailingWidth: trailingWidth,
+                    isActivePhysicalFold: split.isActivePhysicalFold
+                )
+            }
+        case .avoidActiveFold:
+            return duoMetrics.bookSplitGeometry(
+                includeInactiveFold: true,
+                defaultGap: 0,
                 minimumPhysicalGap: 10
             )
+        case .spaced:
+            let gap: CGFloat = 8
+            let paneWidth = max((containerSize.width - gap) / 2, 0)
+            guard paneWidth > 1 else { return nil }
+            return DuoBookSplitGeometry(
+                leadingWidth: paneWidth,
+                dividerWidth: gap,
+                trailingWidth: paneWidth,
+                isActivePhysicalFold: false
+            )
         }
-        let gap: CGFloat = 4
-        let paneWidth = max((containerSize.width - gap) / 2, 0)
-        guard paneWidth > 1 else { return nil }
-        return DuoBookSplitGeometry(
-            leadingWidth: paneWidth,
-            dividerWidth: gap,
-            trailingWidth: paneWidth,
-            isActivePhysicalFold: false
-        )
     }
 
-    private func pageSlot(pageIndex: Int, slotSize: CGSize) -> some View {
+    private func pageSlot(
+        pageIndex: Int,
+        slotSize: CGSize,
+        horizontalAlignment: ReaderImageHorizontalAlignment
+    ) -> some View {
         let targetPixelWidth: Int? = if slotSize.width.isFinite, slotSize.width > 0, displayScale > 0 {
             max(Int((slotSize.width * displayScale).rounded(.up)), 1)
         } else {
@@ -261,6 +290,8 @@ struct ReaderDualPageSpreadView: View {
             retryInterval: retryInterval,
             targetPixelWidth: targetPixelWidth,
             containerSize: slotSize,
+            horizontalAlignment: horizontalAlignment,
+            backgroundColor: backgroundColor,
             isLoadAllowed: isLoadAllowed(pageIndex),
             zoomConfiguration: zoomConfiguration,
             dimsImage: dimsImages,

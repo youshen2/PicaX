@@ -82,7 +82,7 @@ nonisolated struct DuoViewportLayoutMetrics: Equatable, Sendable {
             let isActive = activeVertical != nil
             let effectiveGap = isActive
                 ? max(division.width, minimumPhysicalGap)
-                : max(division.width, defaultGap)
+                : max(defaultGap, 0)
             let centerX = min(max(division.midX, width * 0.25), width * 0.75)
             let halfGap = effectiveGap / 2
             let leadingWidth = max(centerX - halfGap, 0)

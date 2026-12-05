@@ -23,6 +23,25 @@ final class DuoAdaptationTests: XCTestCase {
         XCTAssertEqual(split?.trailingWidth ?? 0, 438, accuracy: 0.01)
     }
 
+    func testBookSplitGeometryUsesZeroGapWhenUnfoldedFlat() {
+        let inactiveFoldFrame = CGRect(x: 425, y: 0, width: 40, height: 626)
+        let metrics = DuoViewportLayoutMetrics(
+            containerSize: CGSize(width: 890, height: 626),
+            containerMargins: EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20),
+            occlusionFrames: [],
+            activeDivisionFrames: [],
+            allDivisionFrames: [inactiveFoldFrame],
+            verticalBarEdge: nil
+        )
+
+        let split = metrics.bookSplitGeometry(includeInactiveFold: true, defaultGap: 0, minimumPhysicalGap: 10)
+        XCTAssertNotNil(split)
+        XCTAssertEqual(split?.isActivePhysicalFold, false)
+        XCTAssertEqual(split?.dividerWidth ?? -1, 0, accuracy: 0.01)
+        XCTAssertEqual(split?.leadingWidth ?? 0, 445, accuracy: 0.01)
+        XCTAssertEqual(split?.trailingWidth ?? 0, 445, accuracy: 0.01)
+    }
+
     func testAsymmetricHorizontalMarginsRespectVerticalBarEdge() {
         let metrics = DuoViewportLayoutMetrics(
             containerSize: CGSize(width: 678, height: 466),

@@ -75,7 +75,7 @@ struct ComicReaderPage: View {
     @AppStorage(ReaderSettingsKey.showsInlineHUDScrubber) private var showsInlineHUDScrubber = true
     @AppStorage(ReaderSettingsKey.dualPageMode) private var dualPageModeRaw = ReaderDualPageMode.automatic.rawValue
     @AppStorage(ReaderSettingsKey.dualPageCoverSingle) private var dualPageCoverSingle = true
-    @AppStorage(ReaderSettingsKey.dualPageAlignsToFold) private var dualPageAlignsToFold = true
+    @AppStorage(ReaderSettingsKey.dualPageSpineStyle) private var dualPageSpineStyleRaw = ReaderDualPageSpineStyle.seamless.rawValue
     @AppStorage(ReaderSettingsKey.continuousReadingWidthMode) private var continuousReadingWidthModeRaw = ReaderContinuousWidthMode.comfortable.rawValue
     @AppStorage(ReaderSettingsKey.allowsVerticalReaderToolbar) private var allowsVerticalReaderToolbar = true
 
@@ -862,7 +862,7 @@ struct ComicReaderPage: View {
                     displayScale: displayScale,
                     dualPageMode: readerDualPageMode,
                     dualPageCoverSingle: dualPageCoverSingle,
-                    dualPageAlignsToFold: dualPageAlignsToFold,
+                    dualPageSpineStyle: readerDualPageSpineStyle,
                     backgroundColor: readerBackgroundColor,
                     zoomConfiguration: readerZoomConfiguration,
                     dimsImages: dimsReaderImages,
@@ -1405,7 +1405,7 @@ struct ComicReaderPage: View {
                             readingMode: readerReadingMode,
                             containerSize: size,
                             duoMetrics: duoMetrics,
-                            alignsToFold: dualPageAlignsToFold,
+                            spineStyle: readerDualPageSpineStyle,
                             retryCount: boundedImageRetryCount,
                             retryInterval: boundedImageRetryInterval,
                             displayScale: displayScale,
@@ -2723,6 +2723,10 @@ struct ComicReaderPage: View {
 
     private var readerDualPageMode: ReaderDualPageMode {
         ReaderDualPageMode(rawValue: dualPageModeRaw) ?? .automatic
+    }
+
+    private var readerDualPageSpineStyle: ReaderDualPageSpineStyle {
+        ReaderDualPageSpineStyle(rawValue: dualPageSpineStyleRaw) ?? .seamless
     }
 
     private var readerContinuousWidthMode: ReaderContinuousWidthMode {

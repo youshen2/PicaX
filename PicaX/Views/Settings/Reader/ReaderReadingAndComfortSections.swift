@@ -17,7 +17,7 @@ struct ReaderReadingAndComfortSections: View {
     @AppStorage(ReaderSettingsKey.autoBurnAfterReadingList) private var autoBurnAfterReadingList = false
     @AppStorage(ReaderSettingsKey.dualPageMode) private var dualPageModeRaw = ReaderDualPageMode.automatic.rawValue
     @AppStorage(ReaderSettingsKey.dualPageCoverSingle) private var dualPageCoverSingle = true
-    @AppStorage(ReaderSettingsKey.dualPageAlignsToFold) private var dualPageAlignsToFold = true
+    @AppStorage(ReaderSettingsKey.dualPageSpineStyle) private var dualPageSpineStyleRaw = ReaderDualPageSpineStyle.seamless.rawValue
     @AppStorage(ReaderSettingsKey.continuousReadingWidthMode) private var continuousReadingWidthModeRaw = ReaderContinuousWidthMode.comfortable.rawValue
     @AppStorage(ReaderSettingsKey.allowsVerticalReaderToolbar) private var allowsVerticalReaderToolbar = true
 
@@ -100,7 +100,13 @@ struct ReaderReadingAndComfortSections: View {
 
             if selectedDualPageMode != .off {
                 Toggle("首页封面单页显示", isOn: $dualPageCoverSingle)
-                Toggle("贴合折叠屏中缝避让折痕", isOn: $dualPageAlignsToFold)
+                Picker("双页中缝排布", selection: $dualPageSpineStyleRaw) {
+                    ForEach(ReaderDualPageSpineStyle.allCases) { style in
+                        Text(style.title)
+                            .tag(style.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
             }
 
             Picker("连续滚动宽屏宽度", selection: $continuousReadingWidthModeRaw) {

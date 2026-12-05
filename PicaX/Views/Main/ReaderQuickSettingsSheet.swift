@@ -13,6 +13,7 @@ struct ReaderQuickSettingsSheet: View {
     @AppStorage(ReaderSettingsKey.tapPagingEnabled) private var tapPagingEnabled = true
     @AppStorage(ReaderSettingsKey.dualPageMode) private var dualPageModeRawValue = ReaderDualPageMode.automatic.rawValue
     @AppStorage(ReaderSettingsKey.dualPageCoverSingle) private var dualPageCoverSingle = true
+    @AppStorage(ReaderSettingsKey.dualPageSpineStyle) private var dualPageSpineStyleRawValue = ReaderDualPageSpineStyle.seamless.rawValue
     @AppStorage(ReaderSettingsKey.continuousReadingWidthMode) private var continuousReadingWidthModeRawValue = ReaderContinuousWidthMode.comfortable.rawValue
     @AppStorage(AppBehaviorSettingsKey.hapticsEnabled) private var hapticsEnabled = true
 
@@ -57,6 +58,12 @@ struct ReaderQuickSettingsSheet: View {
 
                     if dualPageModeRawValue != ReaderDualPageMode.off.rawValue {
                         Toggle("封面单页显示", isOn: $dualPageCoverSingle)
+                        Picker("双页中缝", selection: $dualPageSpineStyleRawValue) {
+                            ForEach(ReaderDualPageSpineStyle.allCases) { style in
+                                Text(style.title).tag(style.rawValue)
+                            }
+                        }
+                        .pickerStyle(.segmented)
                     }
 
                     if readingModeRawValue == ReaderReadingMode.topToBottomContinuous.rawValue {

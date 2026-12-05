@@ -68,7 +68,7 @@ nonisolated enum ReaderSettingsKey {
     static let visibilityDefaultsVersion = "settings.reader.visibilityDefaultsVersion"
     static let dualPageMode = "settings.reader.dualPageMode"
     static let dualPageCoverSingle = "settings.reader.dualPageCoverSingle"
-    static let dualPageAlignsToFold = "settings.reader.dualPageAlignsToFold"
+    static let dualPageSpineStyle = "settings.reader.dualPageSpineStyle"
     static let continuousReadingWidthMode = "settings.reader.continuousReadingWidthMode"
     static let allowsVerticalReaderToolbar = "settings.reader.allowsVerticalReaderToolbar"
 }
@@ -99,6 +99,25 @@ nonisolated enum ReaderDualPageMode: String, CaseIterable, Identifiable, Sendabl
             "在 iPhone Duo 展开内屏、横屏或宽屏环境下自动切换为双页跨页阅读，合上外屏自动恢复单页。"
         case .always:
             "横向翻页尽可能采用双页并排显示（宽幅跨页原图仍自动单页铺满）。"
+        }
+    }
+}
+
+nonisolated enum ReaderDualPageSpineStyle: String, CaseIterable, Identifiable, Sendable {
+    case seamless
+    case avoidActiveFold
+    case spaced
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .seamless:
+            "无缝贴合"
+        case .avoidActiveFold:
+            "半折避让"
+        case .spaced:
+            "固定微缝"
         }
     }
 }
