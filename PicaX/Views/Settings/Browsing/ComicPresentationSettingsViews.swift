@@ -30,7 +30,7 @@ struct ComicListSettingsView: View {
     }
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section {
                 Picker("布局", selection: $layoutMode) {
                     ForEach(ComicListLayoutMode.allCases) { mode in
@@ -111,7 +111,6 @@ struct ComicListSettingsView: View {
                 Text("已读隐藏阈值只对“隐藏已读内容”生效。开启后，普通漫画列表会隐藏符合条件的漫画；收藏夹、历史记录、已下载页面和稍后再读不受影响。")
             }
         }
-        .picaxInsetGroupedListStyle()
         .navigationTitle("漫画列表")
         .picaxHidesTabBar()
     }

@@ -29,7 +29,7 @@ struct StorageManagementView: View {
     }
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section("总览") {
                 SettingsValueRow(
                     title: "总占用",
@@ -163,7 +163,6 @@ struct StorageManagementView: View {
             }
             #endif
         }
-        .picaxInsetGroupedListStyle()
         .navigationTitle("存储管理")
         .picaxHidesTabBar()
         .onAppear(perform: configureStorage)

@@ -6,7 +6,7 @@ struct ExploreSettingsView: View {
     @AppStorage(ExploreSettingsKey.lastSelectedPlatform) private var lastSelectedPlatformID = ComicPlatform.picacg.rawValue
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section("平台") {
                 Picker("默认选中平台", selection: $defaultPlatformID) {
                     ForEach(ComicPlatform.onlinePlatforms) { platform in
@@ -18,7 +18,6 @@ struct ExploreSettingsView: View {
                 Toggle("记住选中平台", isOn: $rememberSelectedPlatform)
             }
         }
-        .picaxInsetGroupedListStyle()
         .navigationTitle("发现页")
         .picaxHidesTabBar()
         .picaxOnChange(of: rememberSelectedPlatform) { _, newValue in

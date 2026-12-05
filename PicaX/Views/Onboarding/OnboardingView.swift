@@ -13,6 +13,11 @@ struct OnboardingView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
+                #if os(macOS)
+                if pages.indices.contains(selection) {
+                    OnboardingPageView(page: pages[selection])
+                }
+                #else
                 OnboardingTopBar(
                     canGoBack: selection > 0,
                     back: {
@@ -29,6 +34,7 @@ struct OnboardingView: View {
                     }
                 }
                 .picaxPageTabViewStyle()
+                #endif
             }
 
             VStack {
@@ -43,7 +49,6 @@ struct OnboardingView: View {
         }
         .sheet(item: $legalConfirmationStep) { step in
             OnboardingLegalConfirmationView(initialStep: step)
-                .picaxMacSheetFrame(width: 540, height: 540)
         }
         .picaxMacWindowMinSize(width: 680, height: 540)
         .onAppear {
@@ -228,6 +233,33 @@ private struct OnboardingBottomBar: View {
     let secondaryAction: (() -> Void)?
 
     var body: some View {
+        #if os(macOS)
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 12) {
+                if let secondaryTitle, let secondaryAction {
+                    Button(secondaryTitle, action: secondaryAction)
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                }
+
+                Spacer()
+
+                Button(action: primaryAction) {
+                    Text(primaryTitle)
+                        .frame(minWidth: 112)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
+            }
+            .frame(maxWidth: 520)
+            .padding(.horizontal, 34)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
+            .background(.bar)
+        }
+        #else
         VStack(spacing: 13) {
             Button(action: primaryAction) {
                 Text(primaryTitle)
@@ -272,6 +304,7 @@ private struct OnboardingBottomBar: View {
             )
             .ignoresSafeArea()
         }
+        #endif
     }
 }
 

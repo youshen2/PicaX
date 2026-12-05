@@ -50,6 +50,7 @@ struct ComicSearchProgressSheet: View {
             .navigationTitle("搜索预览与进度")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
         }
+        .picaxMacSheetFrame(width: 500, height: 480)
     }
 
     private var preview: Result<[ComicSearchClause], Error> {

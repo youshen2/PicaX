@@ -45,6 +45,7 @@ struct DownloadIntegritySheet: View {
         }
         .task { await inspect() }
         .onDisappear { repairTask?.cancel() }
+        .picaxMacSheetFrame(width: 480, height: 420)
     }
 
     private func inspect() async {

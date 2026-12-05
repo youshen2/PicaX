@@ -17,7 +17,7 @@ struct AppDisplaySettingsView: View {
     #endif
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section {
                 Picker("显示模式", selection: $colorScheme) {
                     ForEach(AppAppearanceMode.allCases) { mode in
@@ -58,7 +58,6 @@ struct AppDisplaySettingsView: View {
             }
             #endif
         }
-        .picaxInsetGroupedListStyle()
         .navigationTitle("显示")
         .picaxHidesTabBar()
     }
@@ -73,7 +72,7 @@ struct AppBehaviorSettingsView: View {
     @AppStorage(AppBehaviorSettingsKey.hapticsEnabled) private var hapticsEnabled = true
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section {
                 Picker("默认启动页面", selection: $defaultLaunchTabRaw) {
                     ForEach(AppTab.allCases) { tab in
@@ -118,7 +117,6 @@ struct AppBehaviorSettingsView: View {
                 Text("开启后，包含漫画封面或章节图片的页面会标记为敏感内容；进入后台后系统会用占位内容保护这些页面。")
             }
         }
-        .picaxInsetGroupedListStyle()
         .navigationTitle("App 行为")
         .picaxHidesTabBar()
     }

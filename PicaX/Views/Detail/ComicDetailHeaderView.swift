@@ -93,6 +93,48 @@ struct ComicDetailHeader: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
+                #if os(macOS)
+                HStack(spacing: 8) {
+                    let accentColor = usesCoverAccent ? (coverColor ?? detail.item.accentColor) : detail.item.accentColor
+
+                    Button {
+                        AppHaptics.lightImpact()
+                        onOpenReader(ComicReaderTarget(chapterIndex: 0, ignoresProgress: false))
+                    } label: {
+                        Label(readButtonTitle, systemImage: "book.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(readButtonColor(accentColor))
+                    .controlSize(.large)
+                    .disabled(detail.chapters.isEmpty)
+
+                    if canOpenLocalReader {
+                        Button {
+                            AppHaptics.lightImpact()
+                            onOpenLocalReader()
+                        } label: {
+                            Label("本地阅读", systemImage: "internaldrive")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .help("从本地已下载文件阅读")
+                    }
+
+                    if showsChapterButton {
+                        Button {
+                            AppHaptics.lightImpact()
+                            showsChapters = true
+                        } label: {
+                            Label("章节", systemImage: "list.bullet")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .disabled(detail.chapters.isEmpty)
+                        .help("选择章节")
+                    }
+                }
+                .padding(.top, 4)
+                #else
                 HStack(spacing: 8) {
                     let accentColor = usesCoverAccent ? (coverColor ?? detail.item.accentColor) : detail.item.accentColor
 
@@ -148,6 +190,7 @@ struct ComicDetailHeader: View {
                 }
                 .frame(maxWidth: usesRegularMetrics ? 360 : .infinity, alignment: .leading)
                 .padding(.top, 2)
+                #endif
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

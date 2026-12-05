@@ -47,6 +47,7 @@ struct FavoriteSelectionSheet: View {
                     Text(errorMessage ?? "")
                 }
         }
+        .picaxMacSheetFrame(width: 460, height: 480)
     }
 
     private var favoriteList: some View {

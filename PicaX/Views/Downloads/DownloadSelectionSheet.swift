@@ -146,6 +146,7 @@ struct DownloadSelectionSheet: View {
                 }
             }
         }
+        .picaxMacSheetFrame(width: 520, height: 560)
     }
 
     private var downloadedIndexes: Set<Int> {

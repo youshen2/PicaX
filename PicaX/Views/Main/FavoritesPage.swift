@@ -6,7 +6,7 @@ struct FavoritesPage: View {
     private let service = ComicContentService()
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section("本地收藏夹") {
                 ForEach(service.localFolders) { folder in
                     NavigationLink {
@@ -47,7 +47,6 @@ struct FavoritesPage: View {
                 }
             }
         }
-        .picaxInsetGroupedListStyle()
         .background(AppColor.groupedBackground)
     }
 }

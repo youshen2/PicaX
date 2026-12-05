@@ -64,7 +64,7 @@ struct ClashYAMLPasteImportSheet: View {
                 }
             }
         }
-
+        .picaxMacSheetFrame(width: 560, height: 480)
     }
 
     private func importNow() async {

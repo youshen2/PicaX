@@ -71,6 +71,7 @@ struct DownloadedComicInfoSheet: View {
                 }
             }
         }
+        .picaxMacSheetFrame(width: 540, height: 580)
     }
 
     private var localCoverURL: URL? {

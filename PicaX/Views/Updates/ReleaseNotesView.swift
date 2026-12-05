@@ -13,7 +13,7 @@ struct ReleaseNotesView: View {
     }
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section {
                 VStack(spacing: 10) {
                     Image(systemName: "sparkles")
@@ -53,7 +53,6 @@ struct ReleaseNotesView: View {
                 }
             }
         }
-        .picaxInsetGroupedListStyle()
         .navigationTitle("更新日志")
         .picaxNavigationBarTitleDisplayModeInline()
         .picaxHidesTabBar()

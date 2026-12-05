@@ -91,6 +91,7 @@ struct SavedSearchesSheet: View {
             }
         }
         .onAppear { name = current.keyword }
+        .picaxMacSheetFrame(width: 500, height: 520)
     }
 }
 

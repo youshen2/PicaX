@@ -38,5 +38,6 @@ struct BlockedComicResultsSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
             }
         }
+        .picaxMacSheetFrame(width: 520, height: 520)
     }
 }

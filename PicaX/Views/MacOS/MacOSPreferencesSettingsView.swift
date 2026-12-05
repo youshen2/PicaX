@@ -19,7 +19,7 @@ struct MacOSPreferencesSettingsView: View {
     }
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section {
                 Toggle("在独立窗口中打开阅读器", isOn: $opensReaderInStandaloneWindow)
                 Toggle("阅读器独立窗口默认置顶", isOn: $readerWindowFloatingByDefault)
@@ -81,7 +81,6 @@ struct MacOSPreferencesSettingsView: View {
                 Text("常用快捷键")
             }
         }
-        .picaxInsetGroupedListStyle()
         .navigationTitle("macOS 专属")
         .onChange(of: dockBadgeModeRaw) { newValue in
             let activeDownloads = downloadTaskStore.tasks.filter {

@@ -8,7 +8,7 @@ struct CategoriesPage: View {
     @State private var didInitializePlatform = false
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section {
                 Picker("平台", selection: $selectedPlatform) {
                     ForEach(ComicPlatform.onlinePlatforms) { platform in
@@ -72,7 +72,6 @@ struct CategoriesPage: View {
                 }
             }
         }
-        .picaxInsetGroupedListStyle()
         .background(AppColor.groupedBackground)
         .navigationTitle("分类")
         .refreshable {

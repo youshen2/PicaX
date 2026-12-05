@@ -1,5 +1,27 @@
 import SwiftUI
 
+struct PicaxGroupedList<Content: View>: View {
+    private let content: Content
+
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
+
+    var body: some View {
+        #if os(macOS)
+        Form {
+            content
+        }
+        .formStyle(.grouped)
+        #else
+        List {
+            content
+        }
+        .listStyle(.insetGrouped)
+        #endif
+    }
+}
+
 extension View {
     @ViewBuilder
     func picaxMacSheetFrame(

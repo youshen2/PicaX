@@ -60,5 +60,6 @@ struct LocalComicImportSheet: View {
             }
         }
         .onDisappear { importTask?.cancel() }
+        .picaxMacSheetFrame(width: 500, height: 420)
     }
 }

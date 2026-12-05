@@ -118,5 +118,6 @@ struct ReaderQuickSettingsSheet: View {
                 }
             }
         }
+        .picaxMacSheetFrame(width: 480, height: 560)
     }
 }

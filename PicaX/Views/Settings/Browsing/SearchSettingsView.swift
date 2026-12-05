@@ -32,7 +32,7 @@ struct SearchSettingsView: View {
     }
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section {
                 Picker("默认搜索源", selection: $defaultTargetMode) {
                     ForEach(SearchDefaultTargetMode.allCases) { mode in
@@ -172,7 +172,6 @@ struct SearchSettingsView: View {
                 .disabled(searchHistory.records.isEmpty)
             }
         }
-        .picaxInsetGroupedListStyle()
         .navigationTitle("搜索")
         .picaxHidesTabBar()
         .picaxOnChange(of: maxSearchHistoryRecords) { _, _ in

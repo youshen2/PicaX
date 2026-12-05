@@ -76,9 +76,11 @@ struct BlockingKeywordSettingsView: View {
         }
         .sheet(item: $editedRule) { request in
             BlockingKeywordAddSheet(scope: request.scope, original: request.keyword)
+                .picaxMacSheetFrame(width: 460, height: 300, minWidth: 400, minHeight: 260)
         }
         .sheet(item: $addScope) { scope in
             BlockingKeywordAddSheet(scope: scope)
+                .picaxMacSheetFrame(width: 460, height: 300, minWidth: 400, minHeight: 260)
         }
     }
 

@@ -535,6 +535,18 @@ private struct ComicDetailContent: View {
 
     @ViewBuilder
     private func fallbackTwoPaneBookContent(duoMetrics: DuoViewportLayoutMetrics) -> some View {
+        #if os(macOS)
+        let leadingWidth = min(max(duoMetrics.containerSize.width * 0.44, 360), 460)
+        HStack(spacing: 0) {
+            singleColumnList(sections: primaryPaneSections, includesHeader: true)
+                .frame(width: leadingWidth)
+
+            Divider()
+
+            singleColumnList(sections: secondaryPaneSections, includesHeader: false)
+                .frame(maxWidth: .infinity)
+        }
+        #else
         let split = duoMetrics.bookSplitGeometry(
             includeInactiveFold: true,
             defaultGap: 1,
@@ -552,13 +564,14 @@ private struct ComicDetailContent: View {
             singleColumnList(sections: secondaryPaneSections, includesHeader: false)
                 .frame(width: split?.trailingWidth)
         }
+        #endif
     }
 
     private func singleColumnList(
         sections: [ComicDetailContentSectionKind],
         includesHeader: Bool
     ) -> some View {
-        List {
+        PicaxGroupedList {
             if includesHeader {
                 Section {
                     ComicDetailHeader(
@@ -583,7 +596,6 @@ private struct ComicDetailContent: View {
                 contentSection(for: section)
             }
         }
-        .picaxInsetGroupedListStyle()
         .refreshable {
             await onRefresh()
         }
@@ -598,8 +610,17 @@ private struct ComicDetailContent: View {
                     Button {
                         commentSheet = CommentSheetContext(item: detail.item)
                     } label: {
-                        Label("查看评论", systemImage: "text.bubble")
+                        HStack {
+                            Label("查看评论", systemImage: "text.bubble")
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
             }
 

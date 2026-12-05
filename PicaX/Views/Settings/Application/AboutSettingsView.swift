@@ -51,7 +51,7 @@ struct AboutSettingsView: View {
     }
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section("应用") {
                 SettingsValueRow(title: "名称", value: displayName)
                 SettingsValueRow(title: "版本", value: appVersion)
@@ -133,7 +133,6 @@ struct AboutSettingsView: View {
                 }
             }
         }
-        .picaxInsetGroupedListStyle()
         .navigationTitle("关于 PicaX")
         .picaxHidesTabBar()
         .alert(

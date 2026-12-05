@@ -308,6 +308,7 @@ struct ReaderChapterPickerSheet: View {
                 }
         }
         .picaxSensitiveImageContent(selectedTab == .readingList && listContext?.entries.isEmpty == false)
+        .picaxMacSheetFrame(width: 480, height: 540)
     }
 
     private func readingOrderMenu(_ listContext: ComicReaderListContext) -> some View {

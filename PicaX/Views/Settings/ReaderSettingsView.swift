@@ -20,7 +20,7 @@ struct ReaderSettingsView: View {
     @AppStorage(ReaderSettingsKey.darkModeImageDimmingStrength) private var darkModeImageDimmingStrength = 0.22
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section("预览") {
                 ReaderSettingsPreview(
                     style: ReaderProgressStyle(rawValue: progressStyle) ?? .circular,
@@ -48,7 +48,6 @@ struct ReaderSettingsView: View {
             ReaderInteractionAndOverlaySections()
             ReaderPreloadAndAutoPagingSections()
         }
-        .picaxInsetGroupedListStyle()
         .navigationTitle("阅读器")
         .picaxHidesTabBar()
     }

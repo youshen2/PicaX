@@ -18,7 +18,7 @@ struct DownloadSettingsView: View {
     @AppStorage(DownloadSettingsKey.progressNotificationUpdateIntervalSeconds) private var progressNotificationUpdateIntervalSeconds = DownloadSettingsKey.defaultProgressNotificationUpdateIntervalSeconds
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section {
                 Toggle("默认保存评论区", isOn: $downloadsCommentsByDefault)
                 Toggle("已下载阅读计入历史", isOn: $recordsDownloadedReadingHistory)
@@ -155,7 +155,6 @@ struct DownloadSettingsView: View {
                 Text("限速会应用到之后的图片下载。")
             }
         }
-        .picaxInsetGroupedListStyle()
         .navigationTitle("下载")
         .picaxHidesTabBar()
         #if os(iOS)

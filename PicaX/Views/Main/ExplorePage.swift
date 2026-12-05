@@ -9,7 +9,7 @@ struct ExplorePage: View {
     @State private var didInitializePlatform = false
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section {
                 Picker("平台", selection: $selectedPlatform) {
                     ForEach(ComicPlatform.onlinePlatforms) { platform in
@@ -36,7 +36,6 @@ struct ExplorePage: View {
                 }
             }
         }
-        .picaxInsetGroupedListStyle()
         .background(AppColor.groupedBackground)
         .onAppear {
             guard !didInitializePlatform else { return }

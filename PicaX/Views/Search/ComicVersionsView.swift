@@ -123,6 +123,7 @@ private struct ComicVersionOverrideEditor: View {
             group = preference?.group ?? ""
             separates = preference?.separates ?? false
         }
+        .picaxMacSheetFrame(width: 460, height: 300, minWidth: 400, minHeight: 260)
     }
 }
 

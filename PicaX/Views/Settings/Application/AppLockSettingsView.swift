@@ -6,7 +6,7 @@ struct AppLockSettingsView: View {
     @AppStorage(AppLockService.timeoutKey) private var timeout = 0
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section {
                 Toggle("应用锁", isOn: Binding(get: { lock.isEnabled }, set: { enabled in
                     Task { await lock.setEnabled(enabled) }
@@ -44,7 +44,6 @@ struct AppLockSettingsView: View {
                 }
             }
         }
-        .picaxInsetGroupedListStyle()
         .navigationTitle("应用锁")
         .picaxHidesTabBar()
     }

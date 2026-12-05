@@ -10,7 +10,7 @@ struct HistorySettingsView: View {
     @State private var showsClearProgressConfirmation = false
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section {
                 Toggle("记录历史记录", isOn: $isEnabled)
                 IntegerSettingsInputRow(
@@ -38,7 +38,6 @@ struct HistorySettingsView: View {
                 .disabled(readingHistory.records.isEmpty)
             }
         }
-        .picaxInsetGroupedListStyle()
         .navigationTitle("历史记录")
         .picaxHidesTabBar()
         .onChange(of: maxRecords) { _ in

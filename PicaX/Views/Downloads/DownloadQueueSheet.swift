@@ -105,6 +105,7 @@ struct DownloadQueueSheet: View {
             }
             .picaxToast($toastMessage)
         }
+        .picaxMacSheetFrame(width: 540, height: 520)
     }
 
     private var queueSummaryText: String {

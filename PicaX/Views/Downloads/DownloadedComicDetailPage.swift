@@ -9,7 +9,7 @@ struct DownloadedComicDetailPage: View {
     @State private var commentSheet: DownloadedLocalCommentSheetContext?
 
     var body: some View {
-        List {
+        PicaxGroupedList {
             Section {
                 DownloadedComicLocalHeader(record: record, coverURL: localCoverURL)
                     .padding(.vertical, 4)
@@ -20,8 +20,17 @@ struct DownloadedComicDetailPage: View {
                     Button {
                         commentSheet = DownloadedLocalCommentSheetContext(item: record.item, comments: localComments)
                     } label: {
-                        Label("查看评论", systemImage: "text.bubble")
+                        HStack {
+                            Label("查看评论", systemImage: "text.bubble")
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
             }
 
@@ -35,8 +44,17 @@ struct DownloadedComicDetailPage: View {
                     Button {
                         MacOSDesktopService.revealInFinder(localDirectoryURL)
                     } label: {
-                        Label("在访达中显示", systemImage: "folder")
+                        HStack {
+                            Label("在访达中显示", systemImage: "folder")
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Image(systemName: "arrow.up.forward.app")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                 }
                 #endif
 
@@ -103,7 +121,6 @@ struct DownloadedComicDetailPage: View {
                 }
             }
         }
-        .picaxInsetGroupedListStyle()
         .background(AppColor.groupedBackground)
         .picaxSensitiveImageContent(localCoverURL != nil)
         .navigationTitle("本地详情")
@@ -111,6 +128,7 @@ struct DownloadedComicDetailPage: View {
         .sheet(item: $commentSheet) { context in
             DownloadedLocalCommentsSheet(item: context.item, comments: context.comments)
                 .picaxPresentationDetents([.medium, .large])
+                .picaxMacSheetFrame(width: 520, height: 540)
         }
     }
 

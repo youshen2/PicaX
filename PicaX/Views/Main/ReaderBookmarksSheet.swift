@@ -65,6 +65,7 @@ struct ReaderBookmarksSheet: View {
         }
         .onAppear { note = store.records.first { $0.id == current?.id }?.note ?? "" }
         .picaxSensitiveImageContent(!bookmarks.isEmpty)
+        .picaxMacSheetFrame(width: 480, height: 500)
     }
 }
 
@@ -83,5 +84,6 @@ private struct BookmarkNoteEditor: View {
                     }
                 }
         }
+        .picaxMacSheetFrame(width: 420, height: 220, minWidth: 360, minHeight: 180)
     }
 }

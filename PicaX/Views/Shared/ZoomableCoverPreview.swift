@@ -78,6 +78,7 @@ struct ZoomableCoverPreview: View {
                 }
             }
         }
+        .picaxMacSheetFrame(width: 620, height: 680)
     }
 
     private var zoomGesture: some Gesture {

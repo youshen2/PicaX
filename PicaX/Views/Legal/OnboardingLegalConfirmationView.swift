@@ -25,7 +25,57 @@ struct OnboardingLegalConfirmationView: View {
         _step = State(initialValue: initialStep)
     }
 
+    @ViewBuilder
     var body: some View {
+        #if os(macOS)
+        VStack(spacing: 0) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("协议确认")
+                        .font(.headline)
+                    Text(step.document.title)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+
+            Divider()
+
+            documentScrollView
+                .id(step)
+
+            Divider()
+
+            HStack(spacing: 12) {
+                Text("同意后仍可在“设置 > 关于”中查看这些文档。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+
+                Spacer(minLength: 16)
+
+                Button("不同意") {
+                    dismiss()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .keyboardShortcut(.cancelAction)
+
+                Button(primaryButtonTitle, action: acceptCurrentStep)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+            .background(.bar)
+        }
+        .background(AppColor.systemBackground)
+        .picaxMacSheetFrame(width: 600, height: 560, minWidth: 520, minHeight: 460)
+        #else
         PicaxNavigationContainer {
             ZStack {
                 AppColor.systemBackground
@@ -51,6 +101,7 @@ struct OnboardingLegalConfirmationView: View {
             }
         }
         .picaxPresentationDetents([.large])
+        #endif
     }
 
     private var documentScrollView: some View {

@@ -75,9 +75,11 @@ struct ComicCommentsSheet: View {
             .sheet(item: $composeContext) { _ in
                 CommentComposeSheet(viewModel: viewModel)
                     .picaxPresentationDetents([.medium])
+                    .picaxMacSheetFrame(width: 460, height: 340, minWidth: 400, minHeight: 280)
                     .interactiveDismissDisabled(viewModel.isPosting)
             }
         }
+        .picaxMacSheetFrame(width: 540, height: 560)
     }
 }
 

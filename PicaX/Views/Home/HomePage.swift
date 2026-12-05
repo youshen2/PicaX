@@ -108,12 +108,11 @@ struct HomePage: View {
     }
 
     private var homeList: some View {
-        List {
+        PicaxGroupedList {
             ForEach(homeSections) { section in
                 homeSection(section)
             }
         }
-        .picaxInsetGroupedListStyle()
         .background(AppColor.groupedBackground)
         .picaxSensitiveImageContent(containsVisibleCoverContent)
         .refreshable {

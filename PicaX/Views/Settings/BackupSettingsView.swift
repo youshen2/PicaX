@@ -146,6 +146,7 @@ struct BackupSettingsView: View {
                     }
                 }
             )
+            .picaxMacSheetFrame(width: 520, height: 540)
         }
         .alert(
             operationResult?.title ?? "",
@@ -322,6 +323,7 @@ private struct WebDAVSettingsView: View {
                     }
                 }
             )
+            .picaxMacSheetFrame(width: 520, height: 540)
         }
         .alert(
             operationResult?.title ?? "",

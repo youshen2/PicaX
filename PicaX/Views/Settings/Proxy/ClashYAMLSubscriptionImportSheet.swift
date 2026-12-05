@@ -92,7 +92,7 @@ struct ClashYAMLSubscriptionImportSheet: View {
             }
             .onAppear(perform: chooseInitialRouteIfNeeded)
         }
-
+        .picaxMacSheetFrame(width: 520, height: 380)
         .interactiveDismissDisabled(isImporting)
     }
 
