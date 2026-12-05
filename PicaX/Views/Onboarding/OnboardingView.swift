@@ -159,8 +159,8 @@ private struct OnboardingPageView: View {
                 }
                 .padding(.horizontal, 34)
                 .padding(.bottom, 128)
-                .frame(minHeight: proxy.size.height, alignment: .topLeading)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(maxWidth: 520, minHeight: proxy.size.height, alignment: .topLeading)
+                .frame(maxWidth: .infinity, alignment: .top)
             }
         }
     }
@@ -247,6 +247,7 @@ private struct OnboardingBottomBar: View {
                 .glassPlainIfAvailable()
             }
         }
+        .frame(maxWidth: 520)
         .padding(.horizontal, 34)
         .padding(.top, 18)
         .padding(.bottom, 18)

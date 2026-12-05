@@ -3,6 +3,8 @@ import SwiftUI
 struct AppDisplaySettingsView: View {
     @AppStorage(AppAppearanceSettingsKey.colorScheme) private var colorScheme = AppAppearanceMode.system.rawValue
     @AppStorage(AppAppearanceSettingsKey.usesSmoothComicDetailTransitions) private var usesSmoothComicDetailTransitions = true
+    @AppStorage(AppAppearanceSettingsKey.usesAdaptiveWideLayout) private var usesAdaptiveWideLayout = true
+    @AppStorage(AppAppearanceSettingsKey.allowsAdaptiveVerticalBars) private var allowsAdaptiveVerticalBars = true
 
     #if os(iOS)
     private var supportsSmoothComicDetailTransitions: Bool {
@@ -36,6 +38,15 @@ struct AppDisplaySettingsView: View {
                 Text("页面过渡")
             } footer: {
                 Text("开启后，打开漫画详情时会从所选内容平滑缩放。此设置仅影响漫画详情，且需要 iOS 18 或更高版本。")
+            }
+
+            Section {
+                Toggle("折叠屏与大屏分栏布局", isOn: $usesAdaptiveWideLayout)
+                Toggle("允许系统侧边竖向导航栏", isOn: $allowsAdaptiveVerticalBars)
+            } header: {
+                Text("折叠屏与大屏（iPhone Duo）")
+            } footer: {
+                Text("展开 iPhone Duo 内屏或处于横屏/书本折叠姿态时，自动在漫画详情启用双栏布局、瀑布流避让折痕，并配合系统将导航栏与标签栏移至侧边以释放纵向阅读空间。")
             }
             #endif
         }

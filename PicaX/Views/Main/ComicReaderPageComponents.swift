@@ -197,49 +197,57 @@ struct ReaderChromeOverlayLayer: View {
     let onChapterEndAction: (ReaderChapterEndAction) -> Void
 
     var body: some View {
-        ZStack {
-            if let toastMessage = configuration.toastMessage {
-                ReaderToastView(message: toastMessage)
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .allowsHitTesting(false)
-            }
-
-            if let action = configuration.chapterEndAction {
-                ReaderChapterEndActionButton(
-                    title: action.title,
-                    systemImage: action.systemImage,
-                    isLoading: configuration.isChapterEndActionLoading
-                ) {
-                    onChapterEndAction(action)
-                }
-                .padding(.horizontal, configuration.chapterEndButtonHorizontalInset)
-                .padding(
-                    .top,
-                    configuration.chapterEndButtonPosition.isBottom
-                        ? 0
-                        : configuration.chapterEndButtonVerticalPadding
-                )
-                .padding(
-                    .bottom,
-                    configuration.chapterEndButtonPosition.isBottom
-                        ? configuration.chapterEndButtonVerticalPadding
-                        : 0
-                )
-                .frame(
-                    maxWidth: .infinity,
-                    maxHeight: .infinity,
-                    alignment: configuration.chapterEndButtonPosition.alignment
-                )
-                .transition(
-                    .scale(
-                        scale: 0.9,
-                        anchor: configuration.chapterEndButtonPosition.anchor
+        PicaxDuoMetricsReader { _, duoMetrics in
+            ZStack {
+                if let toastMessage = configuration.toastMessage {
+                    let toastInsets = duoMetrics.bottomCenteredOverlayInsets(
+                        baseHorizontal: 24,
+                        baseBottom: 24
                     )
-                    .combined(with: .opacity)
-                )
+                    ReaderToastView(message: toastMessage)
+                        .frame(maxWidth: 480)
+                        .padding(toastInsets)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .allowsHitTesting(false)
+                }
+
+                if let action = configuration.chapterEndAction {
+                    let baseActionInsets = EdgeInsets(
+                        top: configuration.chapterEndButtonPosition.isBottom
+                            ? 0
+                            : configuration.chapterEndButtonVerticalPadding,
+                        leading: configuration.chapterEndButtonHorizontalInset,
+                        bottom: configuration.chapterEndButtonPosition.isBottom
+                            ? configuration.chapterEndButtonVerticalPadding
+                            : 0,
+                        trailing: configuration.chapterEndButtonHorizontalInset
+                    )
+                    let actionInsets = duoMetrics.cornerOverlayInsets(
+                        for: configuration.chapterEndButtonPosition.alignment,
+                        baseInsets: baseActionInsets
+                    )
+                    ReaderChapterEndActionButton(
+                        title: action.title,
+                        systemImage: action.systemImage,
+                        isLoading: configuration.isChapterEndActionLoading
+                    ) {
+                        onChapterEndAction(action)
+                    }
+                    .padding(actionInsets)
+                    .frame(
+                        maxWidth: .infinity,
+                        maxHeight: .infinity,
+                        alignment: configuration.chapterEndButtonPosition.alignment
+                    )
+                    .transition(
+                        .scale(
+                            scale: 0.9,
+                            anchor: configuration.chapterEndButtonPosition.anchor
+                        )
+                        .combined(with: .opacity)
+                    )
+                }
             }
         }
     }
@@ -268,12 +276,20 @@ struct ReaderAuxiliaryOverlayLayer: View {
     let onSelectProgress: () -> Void
 
     var body: some View {
-        GeometryReader { _ in
+        PicaxDuoMetricsReader { _, duoMetrics in
             ZStack {
                 if configuration.showsProgress {
+                    let progressInsets = duoMetrics.cornerOverlayInsets(
+                        for: configuration.progressPosition.alignment,
+                        baseInsets: EdgeInsets(
+                            top: 0,
+                            leading: 16,
+                            bottom: configuration.progressBottomPadding,
+                            trailing: 16
+                        )
+                    )
                     progressControl
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, configuration.progressBottomPadding)
+                        .padding(progressInsets)
                         .frame(
                             maxWidth: .infinity,
                             maxHeight: .infinity,
@@ -282,12 +298,16 @@ struct ReaderAuxiliaryOverlayLayer: View {
                 }
 
                 if configuration.showsSystemStatus {
+                    let statusInsets = duoMetrics.cornerOverlayInsets(
+                        for: configuration.systemStatusPosition.alignment,
+                        baseInsets: configuration.systemStatusInsets
+                    )
                     ReaderSystemStatusOverlay(
                         style: configuration.systemStatusStyle,
                         backgroundOpacity: configuration.backgroundOpacity,
                         usesGlassBackground: configuration.usesSystemStatusGlassBackground
                     )
-                    .padding(configuration.systemStatusInsets)
+                    .padding(statusInsets)
                     .frame(
                         maxWidth: .infinity,
                         maxHeight: .infinity,

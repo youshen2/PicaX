@@ -15,9 +15,18 @@ struct ReaderReadingAndComfortSections: View {
     @AppStorage(ReaderSettingsKey.readingListAutoAdvancesAtBoundary) private var readingListAutoAdvancesAtBoundary = true
     @AppStorage(ReaderSettingsKey.autoBurnAfterReadingSingle) private var autoBurnAfterReadingSingle = false
     @AppStorage(ReaderSettingsKey.autoBurnAfterReadingList) private var autoBurnAfterReadingList = false
+    @AppStorage(ReaderSettingsKey.dualPageMode) private var dualPageModeRaw = ReaderDualPageMode.automatic.rawValue
+    @AppStorage(ReaderSettingsKey.dualPageCoverSingle) private var dualPageCoverSingle = true
+    @AppStorage(ReaderSettingsKey.dualPageAlignsToFold) private var dualPageAlignsToFold = true
+    @AppStorage(ReaderSettingsKey.continuousReadingWidthMode) private var continuousReadingWidthModeRaw = ReaderContinuousWidthMode.comfortable.rawValue
+    @AppStorage(ReaderSettingsKey.allowsVerticalReaderToolbar) private var allowsVerticalReaderToolbar = true
 
     private var selectedReadingMode: ReaderReadingMode {
         ReaderReadingMode(rawValue: readingMode) ?? .topToBottomContinuous
+    }
+
+    private var selectedDualPageMode: ReaderDualPageMode {
+        ReaderDualPageMode(rawValue: dualPageModeRaw) ?? .automatic
     }
 
     private var availableReadingModes: [ReaderReadingMode] {
@@ -81,6 +90,37 @@ struct ReaderReadingAndComfortSections: View {
         }
 
         Section {
+            Picker("双页跨页阅读", selection: $dualPageModeRaw) {
+                ForEach(ReaderDualPageMode.allCases) { mode in
+                    Text(mode.title)
+                        .tag(mode.rawValue)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            if selectedDualPageMode != .off {
+                Toggle("首页封面单页显示", isOn: $dualPageCoverSingle)
+                Toggle("贴合折叠屏中缝避让折痕", isOn: $dualPageAlignsToFold)
+            }
+
+            Picker("连续滚动宽屏宽度", selection: $continuousReadingWidthModeRaw) {
+                ForEach(ReaderContinuousWidthMode.allCases) { mode in
+                    Text(mode.title)
+                        .tag(mode.rawValue)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            #if os(iOS)
+            Toggle("允许侧边竖向工具栏", isOn: $allowsVerticalReaderToolbar)
+            #endif
+        } header: {
+            Text("折叠屏与大屏")
+        } footer: {
+            Text(duoLayoutFooter)
+        }
+
+        Section {
             Toggle("切换时显示加载提示", isOn: $showsReadingListLoadingToast)
             Toggle("切换完成后显示书名", isOn: $showsReadingListBookToast)
             Toggle("按章节阅读时自动切换书籍", isOn: $readingListAutoAdvancesAtBoundary)
@@ -113,5 +153,12 @@ struct ReaderReadingAndComfortSections: View {
             }
         }
         return descriptions.joined(separator: "\n")
+    }
+
+    private var duoLayoutFooter: String {
+        var lines = [selectedDualPageMode.description]
+        lines.append("双页跨页适用于“从左到右”和“从右到左”阅读方式，检测到宽幅跨页原图时会自动单页完整呈现。")
+        lines.append("在 iPhone Duo 展开内屏、半折书本姿态或大屏横屏下，阅读器浮层和工具栏会自动避让摄像头区域与折叠中缝。")
+        return lines.joined(separator: "\n")
     }
 }

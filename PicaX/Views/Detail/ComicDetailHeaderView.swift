@@ -13,6 +13,7 @@ struct ComicReaderTarget: Identifiable, Hashable {
 
 struct ComicDetailHeader: View {
     @EnvironmentObject private var readingHistory: ReadingHistoryService
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage(DetailSettingsKey.usesCoverAccent) private var usesCoverAccent = true
     let detail: ComicDetailInfo
     let isRefreshingChapters: Bool
@@ -28,11 +29,16 @@ struct ComicDetailHeader: View {
     @State private var coverColor: Color?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: usesRegularMetrics ? 16 : 12) {
             Button {
                 showsCoverPreview = true
             } label: {
-                ComicCoverView(url: detail.item.coverURL, accentColor: detail.item.accentColor, width: 102, height: 136)
+                ComicCoverView(
+                    url: detail.item.coverURL,
+                    accentColor: detail.item.accentColor,
+                    width: usesRegularMetrics ? 118 : 102,
+                    height: usesRegularMetrics ? 158 : 136
+                )
             }
             .buttonStyle(.plain)
 
@@ -140,6 +146,7 @@ struct ComicDetailHeader: View {
                         .accessibilityLabel("章节")
                     }
                 }
+                .frame(maxWidth: usesRegularMetrics ? 360 : .infinity, alignment: .leading)
                 .padding(.top, 2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -181,6 +188,10 @@ struct ComicDetailHeader: View {
             }
             coverColor = await CoverColorSampler.averageColor(url: detail.item.coverURL)
         }
+    }
+
+    private var usesRegularMetrics: Bool {
+        horizontalSizeClass == .regular
     }
 
     private var historyProgress: ReadingProgress? {

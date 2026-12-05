@@ -103,7 +103,7 @@ struct ReaderInlineScrubberBar: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(scrubberBackground)
-        .padding(.horizontal, 16)
+        .frame(maxWidth: 560)
         .picaxOnChange(of: currentPageIndex) { _, newIndex in
             guard !isDragging else { return }
             draftPageNumber = Double(min(max(newIndex + 1, 1), pageCount))

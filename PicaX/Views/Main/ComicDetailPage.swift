@@ -260,10 +260,12 @@ private struct ComicDetailContent: View {
     @EnvironmentObject private var platformAccounts: PlatformAccountService
     @EnvironmentObject private var readingHistory: ReadingHistoryService
     @EnvironmentObject private var downloadService: DownloadService
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage(DetailSettingsKey.chapterSortOrder) private var chapterSortOrder = ComicDetailChapterSortOrder.ascending.rawValue
     @AppStorage(DetailSettingsKey.showsChaptersAsSection) private var showsChaptersAsSection = false
     @AppStorage(DetailSettingsKey.contentOrder) private var contentOrderRaw = ComicDetailContentSectionKind.defaultRawValue
     @AppStorage(DownloadSettingsKey.recordsDownloadedReadingHistory) private var recordsDownloadedReadingHistory = true
+    @AppStorage(AppAppearanceSettingsKey.usesAdaptiveWideLayout) private var usesAdaptiveWideLayout = true
 
     let detail: ComicDetailInfo
     let isRefreshingChapters: Bool
@@ -280,34 +282,19 @@ private struct ComicDetailContent: View {
     @Namespace private var navigationTransitionNamespace
 
     var body: some View {
-        Group {
-            List {
-                Section {
-                    ComicDetailHeader(
-                        detail: detail,
-                        isRefreshingChapters: isRefreshingChapters,
-                        showsChapterButton: !showsChaptersAsSection,
-                        canOpenLocalReader: downloadedRecord?.chapters.isEmpty == false,
-                        downloadedChapterIndexes: downloadedChapterIndexes,
-                        onOpenReader: { target in
-                            readerTarget = target
-                        },
-                        onOpenLocalReader: {
-                            openDownloadedReader()
-                        },
-                        onTitleCopied: onTitleCopied
-                    )
-                    .padding(.vertical, 4)
-                }
-
-                ForEach(contentOrder) { section in
-                    contentSection(for: section)
+        PicaxDuoMetricsReader { geometry, duoMetrics in
+            let usesTwoPaneLayout = shouldUseTwoPaneLayout(
+                viewportSize: geometry.size,
+                duoMetrics: duoMetrics
+            )
+            Group {
+                if usesTwoPaneLayout {
+                    twoPaneBookContent(duoMetrics: duoMetrics)
+                } else {
+                    singleColumnList(sections: contentOrder, includesHeader: true)
                 }
             }
-            .picaxInsetGroupedListStyle()
-            .refreshable {
-                await onRefresh()
-            }
+            .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .picaxSensitiveImageContent(detail.item.coverURL != nil)
         .picaxNavigationDestination(item: $readerTarget) { target in
@@ -418,6 +405,130 @@ private struct ComicDetailContent: View {
 
     private var contentOrder: [ComicDetailContentSectionKind] {
         ComicDetailContentSectionKind.normalizedOrder(from: contentOrderRaw)
+    }
+
+    private var primaryPaneSections: [ComicDetailContentSectionKind] {
+        contentOrder.filter { section in
+            switch section {
+            case .comments, .actions, .description, .uploader, .information:
+                true
+            case .chapters, .tags, .related:
+                false
+            }
+        }
+    }
+
+    private var secondaryPaneSections: [ComicDetailContentSectionKind] {
+        contentOrder.filter { section in
+            switch section {
+            case .chapters, .tags, .related:
+                true
+            case .comments, .actions, .description, .uploader, .information:
+                false
+            }
+        }
+    }
+
+    private var hasSecondaryPaneContent: Bool {
+        secondaryPaneSections.contains { section in
+            switch section {
+            case .chapters:
+                showsChaptersAsSection && !detail.chapters.isEmpty
+            case .tags:
+                !detail.tagGroups.isEmpty
+            case .related:
+                !detail.related.isEmpty
+            default:
+                false
+            }
+        }
+    }
+
+    private func shouldUseTwoPaneLayout(
+        viewportSize: CGSize,
+        duoMetrics: DuoViewportLayoutMetrics
+    ) -> Bool {
+        guard usesAdaptiveWideLayout, hasSecondaryPaneContent else {
+            return false
+        }
+        if duoMetrics.activeFoldDivision?.axis == .vertical && viewportSize.width >= 560 {
+            return true
+        }
+        return horizontalSizeClass == .regular && viewportSize.width >= 720
+    }
+
+    @ViewBuilder
+    private func twoPaneBookContent(duoMetrics: DuoViewportLayoutMetrics) -> some View {
+        #if os(iOS) && compiler(>=6.4)
+        if #available(iOS 27.1, *) {
+            ArrangementView {
+                singleColumnList(sections: primaryPaneSections, includesHeader: true)
+            } secondary: {
+                singleColumnList(sections: secondaryPaneSections, includesHeader: false)
+            }
+            .arrangementViewStyle(.split.axes(.horizontal))
+        } else {
+            fallbackTwoPaneBookContent(duoMetrics: duoMetrics)
+        }
+        #else
+        fallbackTwoPaneBookContent(duoMetrics: duoMetrics)
+        #endif
+    }
+
+    @ViewBuilder
+    private func fallbackTwoPaneBookContent(duoMetrics: DuoViewportLayoutMetrics) -> some View {
+        let split = duoMetrics.bookSplitGeometry(
+            includeInactiveFold: true,
+            defaultGap: 1,
+            minimumPhysicalGap: 12
+        )
+        HStack(spacing: 0) {
+            singleColumnList(sections: primaryPaneSections, includesHeader: true)
+                .frame(width: split?.leadingWidth)
+
+            if let dividerWidth = split?.dividerWidth, dividerWidth > 0 {
+                AppColor.groupedBackground
+                    .frame(width: dividerWidth)
+            }
+
+            singleColumnList(sections: secondaryPaneSections, includesHeader: false)
+                .frame(width: split?.trailingWidth)
+        }
+    }
+
+    private func singleColumnList(
+        sections: [ComicDetailContentSectionKind],
+        includesHeader: Bool
+    ) -> some View {
+        List {
+            if includesHeader {
+                Section {
+                    ComicDetailHeader(
+                        detail: detail,
+                        isRefreshingChapters: isRefreshingChapters,
+                        showsChapterButton: !showsChaptersAsSection,
+                        canOpenLocalReader: downloadedRecord?.chapters.isEmpty == false,
+                        downloadedChapterIndexes: downloadedChapterIndexes,
+                        onOpenReader: { target in
+                            readerTarget = target
+                        },
+                        onOpenLocalReader: {
+                            openDownloadedReader()
+                        },
+                        onTitleCopied: onTitleCopied
+                    )
+                    .padding(.vertical, 4)
+                }
+            }
+
+            ForEach(sections) { section in
+                contentSection(for: section)
+            }
+        }
+        .picaxInsetGroupedListStyle()
+        .refreshable {
+            await onRefresh()
+        }
     }
 
     @ViewBuilder

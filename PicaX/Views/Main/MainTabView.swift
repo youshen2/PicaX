@@ -7,6 +7,7 @@ struct MainTabView: View {
     }
 
     @EnvironmentObject private var followUpdates: FollowUpdatesService
+    @AppStorage(AppAppearanceSettingsKey.allowsAdaptiveVerticalBars) private var allowsAdaptiveVerticalBars = true
     @State private var selectedTab: Selection
 
     init() {
@@ -54,6 +55,8 @@ struct MainTabView: View {
                 }
             }
         }
+        .picaxToolbarVerticalCompressionBehavior(.prefersTabBar)
+        .picaxToolbarVerticalBehavior(allowsVerticalBar: allowsAdaptiveVerticalBars)
     }
     #endif
 

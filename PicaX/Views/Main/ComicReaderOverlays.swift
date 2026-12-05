@@ -66,6 +66,77 @@ nonisolated enum ReaderSettingsKey {
     static let autoBurnAfterReadingSingle = "settings.reader.autoBurnAfterReadingSingle"
     static let autoBurnAfterReadingList = "settings.reader.autoBurnAfterReadingList"
     static let visibilityDefaultsVersion = "settings.reader.visibilityDefaultsVersion"
+    static let dualPageMode = "settings.reader.dualPageMode"
+    static let dualPageCoverSingle = "settings.reader.dualPageCoverSingle"
+    static let dualPageAlignsToFold = "settings.reader.dualPageAlignsToFold"
+    static let continuousReadingWidthMode = "settings.reader.continuousReadingWidthMode"
+    static let allowsVerticalReaderToolbar = "settings.reader.allowsVerticalReaderToolbar"
+}
+
+nonisolated enum ReaderDualPageMode: String, CaseIterable, Identifiable, Sendable {
+    case off
+    case automatic
+    case always
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .off:
+            "关闭"
+        case .automatic:
+            "大屏自动"
+        case .always:
+            "始终双页"
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .off:
+            "横向翻页始终以单页显示。"
+        case .automatic:
+            "在 iPhone Duo 展开内屏、横屏或宽屏环境下自动切换为双页跨页阅读，合上外屏自动恢复单页。"
+        case .always:
+            "横向翻页尽可能采用双页并排显示（宽幅跨页原图仍自动单页铺满）。"
+        }
+    }
+}
+
+nonisolated enum ReaderContinuousWidthMode: String, CaseIterable, Identifiable, Sendable {
+    case fullWidth
+    case comfortable
+    case compact
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .fullWidth:
+            "铺满"
+        case .comfortable:
+            "舒适居中"
+        case .compact:
+            "紧凑居中"
+        }
+    }
+
+    var maxContentWidth: CGFloat? {
+        switch self {
+        case .fullWidth:
+            nil
+        case .comfortable:
+            620
+        case .compact:
+            500
+        }
+    }
+
+    func effectiveWidth(for viewportWidth: CGFloat) -> CGFloat {
+        guard viewportWidth.isFinite, viewportWidth > 0 else { return 0 }
+        guard let maxContentWidth else { return viewportWidth }
+        return min(viewportWidth, maxContentWidth)
+    }
 }
 
 enum ReaderBackgroundTheme: String, CaseIterable, Identifiable {

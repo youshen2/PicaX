@@ -34,24 +34,31 @@ private struct PicaxToastOverlayModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .overlay(alignment: .bottom) {
+            .overlay {
                 if let message {
-                    HStack(spacing: 8) {
-                        if let systemImage = message.systemImage {
-                            Image(systemName: systemImage)
-                                .font(.footnote.weight(.semibold))
+                    PicaxDuoMetricsReader(fallbackHorizontalMargin: 20) { _, duoMetrics in
+                        let insets = duoMetrics.bottomCenteredOverlayInsets(
+                            baseHorizontal: 20,
+                            baseBottom: bottomPadding
+                        )
+                        HStack(spacing: 8) {
+                            if let systemImage = message.systemImage {
+                                Image(systemName: systemImage)
+                                    .font(.footnote.weight(.semibold))
+                            }
+                            Text(message.text)
+                                .font(.footnote.weight(.medium))
+                                .lineLimit(2)
                         }
-                        Text(message.text)
-                            .font(.footnote.weight(.medium))
-                            .lineLimit(2)
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(toastBackground)
+                        .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
+                        .frame(maxWidth: 480)
+                        .padding(insets)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     }
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(toastBackground)
-                    .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, bottomPadding)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .allowsHitTesting(false)
                     .accessibilityElement(children: .combine)

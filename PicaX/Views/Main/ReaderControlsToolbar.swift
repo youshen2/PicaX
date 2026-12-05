@@ -4,6 +4,7 @@ struct ReaderControlsToolbar: ViewModifier {
     let isVisible: Bool
     let isAutoPaging: Bool
     let showsReadingList: Bool
+    let allowsVerticalToolbar: Bool
     let canMovePreviousBook: Bool
     let canLoadPreviousChapter: Bool
     let canLoadNextChapter: Bool
@@ -21,10 +22,13 @@ struct ReaderControlsToolbar: ViewModifier {
         // Toolbar visibility priorities require the SDK bundled with Xcode 27.
         #if os(iOS) && compiler(>=6.4)
         if #available(iOS 27.0, *) {
-            content.toolbar {
-                readingControls
-                chapterControls.visibilityPriority(.high)
-            }
+            content
+                .toolbar {
+                    readingControls
+                    chapterControls.visibilityPriority(.high)
+                }
+                .picaxToolbarVerticalCompressionBehavior(.prefersToolbarItems)
+                .picaxToolbarVerticalBehavior(allowsVerticalBar: allowsVerticalToolbar)
         } else {
             content.toolbar {
                 readingControls

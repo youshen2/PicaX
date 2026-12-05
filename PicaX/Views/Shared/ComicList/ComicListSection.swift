@@ -7,6 +7,7 @@ struct ComicListSection: View {
     @EnvironmentObject private var platformAccounts: PlatformAccountService
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage(ComicListSettingsKey.layoutMode) private var layoutMode = ComicListLayoutMode.list.rawValue
+    @AppStorage(AppAppearanceSettingsKey.usesAdaptiveWideLayout) private var usesAdaptiveWideLayout = true
     @AppStorage(ReadFilterSettingsKey.hidesReadComicsInLists) private var hidesReadComicsInLists = false
     @AppStorage(ReadFilterSettingsKey.hidesReadLaterComicsInLists) private var hidesReadLaterComicsInLists = false
     @AppStorage(ReadFilterSettingsKey.hiddenProgressThreshold) private var hiddenProgressThreshold = 100
@@ -251,7 +252,23 @@ struct ComicListSection: View {
         isPreparingSnapshot: Bool,
         snapshotIsCurrent: Bool
     ) -> some View {
-        GeometryReader { geometry in
+        PicaxDuoMetricsReader(fallbackHorizontalMargin: Self.waterfallHorizontalPadding) { geometry, duoMetrics in
+            let horizontalMargins = duoMetrics.asymmetricHorizontalMargins(
+                fallback: Self.waterfallHorizontalPadding
+            )
+            let availableWidth = max(
+                geometry.size.width - horizontalMargins.leading - horizontalMargins.trailing,
+                0
+            )
+            let gridLayout = ComicWaterfallGridLayout.make(
+                availableWidth: availableWidth,
+                spacing: Self.waterfallSpacing,
+                isAccessibilitySize: dynamicTypeSize.isAccessibilitySize,
+                duoMetrics: duoMetrics,
+                leadingMargin: horizontalMargins.leading,
+                avoidsFoldCrease: usesAdaptiveWideLayout
+            )
+
             ScrollView {
                 VStack(alignment: .leading, spacing: Self.waterfallSpacing) {
                     if showsReadAll, !readingListComics.isEmpty {
@@ -278,10 +295,7 @@ struct ComicListSection: View {
 
                     waterfallGrid(
                         displayedRows: displayedRows,
-                        availableWidth: max(
-                            geometry.size.width - Self.waterfallHorizontalPadding * 2,
-                            0
-                        )
+                        gridLayout: gridLayout
                     )
 
                     waterfallPaginationFooter(
@@ -290,7 +304,8 @@ struct ComicListSection: View {
                         snapshotIsCurrent: snapshotIsCurrent
                     )
                 }
-                .padding(.horizontal, Self.waterfallHorizontalPadding)
+                .padding(.leading, horizontalMargins.leading)
+                .padding(.trailing, horizontalMargins.trailing)
                 .padding(.vertical, Self.waterfallSpacing)
             }
             .coordinateSpace(name: waterfallScrollCoordinateSpace)
@@ -314,58 +329,45 @@ struct ComicListSection: View {
     @ViewBuilder
     private func waterfallGrid(
         displayedRows: [ComicListDisplayedRow],
-        availableWidth: CGFloat
+        gridLayout: ComicWaterfallGridLayout
     ) -> some View {
         if #available(iOS 26, macOS 26, visionOS 26, *) {
             GlassEffectContainer(spacing: 8) {
-                waterfallGridContent(displayedRows: displayedRows, availableWidth: availableWidth)
+                waterfallGridContent(displayedRows: displayedRows, gridLayout: gridLayout)
             }
         } else {
-            waterfallGridContent(displayedRows: displayedRows, availableWidth: availableWidth)
+            waterfallGridContent(displayedRows: displayedRows, gridLayout: gridLayout)
         }
     }
 
     private func waterfallGridContent(
         displayedRows: [ComicListDisplayedRow],
-        availableWidth: CGFloat
+        gridLayout: ComicWaterfallGridLayout
     ) -> some View {
-        let columnCount = waterfallColumnCount(availableWidth: availableWidth)
-        let columnWidth = waterfallColumnWidth(
-            availableWidth: availableWidth,
-            columnCount: columnCount
-        )
         let columns = makeWaterfallColumns(
             rows: displayedRows,
-            columnCount: columnCount,
-            columnWidth: columnWidth
+            columnCount: gridLayout.columnCount,
+            columnWidth: gridLayout.columnWidth
         )
 
-        return HStack(alignment: .top, spacing: Self.waterfallSpacing) {
-            ForEach(columns) { column in
+        return HStack(alignment: .top, spacing: 0) {
+            ForEach(Array(columns.enumerated()), id: \.element.id) { index, column in
                 LazyVStack(spacing: Self.waterfallSpacing) {
                     ForEach(column.entries) { entry in
                         comicActionLink(for: entry.row, layoutMode: .waterfall)
                             .accessibilitySortPriority(Double(displayedRows.count - entry.sourceIndex))
                     }
                 }
-                .frame(width: columnWidth)
+                .frame(width: gridLayout.columnWidth)
+
+                if index < columns.count - 1 {
+                    Color.clear
+                        .frame(width: gridLayout.spacing(afterColumn: index))
+                        .allowsHitTesting(false)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func waterfallColumnCount(availableWidth: CGFloat) -> Int {
-        let minimumWidth: CGFloat = dynamicTypeSize.isAccessibilitySize ? 280 : 160
-        let fittingCount = Int(
-            (availableWidth + Self.waterfallSpacing)
-                / (minimumWidth + Self.waterfallSpacing)
-        )
-        return max(fittingCount, 1)
-    }
-
-    private func waterfallColumnWidth(availableWidth: CGFloat, columnCount: Int) -> CGFloat {
-        let spacingWidth = CGFloat(max(columnCount - 1, 0)) * Self.waterfallSpacing
-        return max((availableWidth - spacingWidth) / CGFloat(max(columnCount, 1)), 0)
     }
 
     private func makeWaterfallColumns(

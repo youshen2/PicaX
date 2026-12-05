@@ -86,6 +86,8 @@ enum HomeSectionKind: String, CaseIterable, Identifiable {
 enum AppAppearanceSettingsKey {
     static let colorScheme = "settings.appAppearance.colorScheme"
     static let usesSmoothComicDetailTransitions = "settings.appAppearance.usesSmoothNavigationTransitions"
+    static let usesAdaptiveWideLayout = "settings.appAppearance.usesAdaptiveWideLayout"
+    static let allowsAdaptiveVerticalBars = "settings.appAppearance.allowsAdaptiveVerticalBars"
 }
 
 enum AppBehaviorSettingsKey {

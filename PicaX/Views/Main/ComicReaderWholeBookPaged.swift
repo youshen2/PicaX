@@ -1,21 +1,29 @@
 import SwiftUI
 
 private enum ReaderWholeBookPagedItem {
-    case page(section: ReaderWholeBookChapterSection, pageIndex: Int)
+    case spread(section: ReaderWholeBookChapterSection, spread: ReaderDualPageSpread)
     case comments(section: ReaderWholeBookChapterSection)
 
     var id: String {
         switch self {
-        case .page(let section, let pageIndex):
-            "whole-book-page-\(section.chapterIndex)-\(pageIndex)"
+        case .spread(let section, let spread):
+            "whole-book-spread-\(section.chapterIndex)-\(spread.id)"
         case .comments(let section):
             "whole-book-comments-\(section.chapterIndex)"
         }
     }
 
-    var pageID: ReaderWholeBookPageID? {
-        guard case .page(let section, let pageIndex) = self else { return nil }
-        return ReaderWholeBookPageID(chapterIndex: section.chapterIndex, pageIndex: pageIndex)
+    var primaryPageID: ReaderWholeBookPageID? {
+        guard case .spread(let section, let spread) = self else { return nil }
+        return ReaderWholeBookPageID(
+            chapterIndex: section.chapterIndex,
+            pageIndex: spread.primaryPageIndex
+        )
+    }
+
+    func contains(chapterIndex: Int, pageIndex: Int) -> Bool {
+        guard case .spread(let section, let spread) = self else { return false }
+        return section.chapterIndex == chapterIndex && spread.contains(pageIndex: pageIndex)
     }
 }
 
@@ -36,6 +44,12 @@ struct ReaderWholeBookPagedView: View {
     let retryInterval: Double
     let targetPixelWidth: Int?
     let displaySize: CGSize
+    let duoMetrics: DuoViewportLayoutMetrics
+    let displayScale: CGFloat
+    let dualPageMode: ReaderDualPageMode
+    let dualPageCoverSingle: Bool
+    let dualPageAlignsToFold: Bool
+    let backgroundColor: Color
     let zoomConfiguration: ReaderZoomConfiguration
     let dimsImages: Bool
     let showsChapterComments: Bool
@@ -53,6 +67,7 @@ struct ReaderWholeBookPagedView: View {
 
     @State private var sections: [ReaderWholeBookChapterSection]
     @State private var selectedItemID: String
+    @State private var selectedPage: ReaderWholeBookPageID
     @State private var loadableImageIDs = Set<String>()
     @State private var preloadTask: Task<Void, Never>?
     @State private var isLoadingNextChapter = false
@@ -60,6 +75,9 @@ struct ReaderWholeBookPagedView: View {
     @State private var appendTask: Task<Void, Never>?
     @State private var pendingForwardTurn = false
     @State private var isAutoPagingTurnInFlight = false
+    @State private var isRestoringLayoutPosition = false
+    @State private var layoutRestoreToken = UUID()
+    @State private var spreadAspectRatioRevision = 0
 
     init(
         item: ComicListItem,
@@ -78,6 +96,12 @@ struct ReaderWholeBookPagedView: View {
         retryInterval: Double,
         targetPixelWidth: Int?,
         displaySize: CGSize,
+        duoMetrics: DuoViewportLayoutMetrics,
+        displayScale: CGFloat,
+        dualPageMode: ReaderDualPageMode = .automatic,
+        dualPageCoverSingle: Bool = true,
+        dualPageAlignsToFold: Bool = true,
+        backgroundColor: Color = .black,
         zoomConfiguration: ReaderZoomConfiguration,
         dimsImages: Bool,
         showsChapterComments: Bool,
@@ -109,6 +133,12 @@ struct ReaderWholeBookPagedView: View {
         self.retryInterval = retryInterval
         self.targetPixelWidth = targetPixelWidth
         self.displaySize = displaySize
+        self.duoMetrics = duoMetrics
+        self.displayScale = displayScale
+        self.dualPageMode = dualPageMode
+        self.dualPageCoverSingle = dualPageCoverSingle
+        self.dualPageAlignsToFold = dualPageAlignsToFold
+        self.backgroundColor = backgroundColor
         self.zoomConfiguration = zoomConfiguration
         self.dimsImages = dimsImages
         self.showsChapterComments = showsChapterComments
@@ -134,11 +164,43 @@ struct ReaderWholeBookPagedView: View {
             chapter: chapter,
             images: initialImages
         )
+        let usesDualPage = ReaderDualPagePlanner.shouldUseDualPage(
+            mode: dualPageMode,
+            readingMode: readingMode,
+            viewportSize: displaySize,
+            hasActiveVerticalFold: duoMetrics.activeFoldDivision?.axis == .vertical
+        )
+        let initialSpreads = Self.spreads(
+            for: section,
+            isDualPage: usesDualPage,
+            coverSingle: dualPageCoverSingle
+        )
+        let initialSpreadIndex = ReaderDualPagePlanner.spreadIndex(
+            containing: boundedPageIndex,
+            in: initialSpreads
+        )
+        let initialSpread = initialSpreads.indices.contains(initialSpreadIndex)
+            ? initialSpreads[initialSpreadIndex]
+            : ReaderDualPageSpread(spreadIndex: 0, pageIndices: [boundedPageIndex])
+
         _sections = State(initialValue: [section])
-        _selectedItemID = State(initialValue: ReaderWholeBookPagedItem.page(
-            section: section,
+        _selectedPage = State(initialValue: ReaderWholeBookPageID(
+            chapterIndex: boundedChapterIndex,
             pageIndex: boundedPageIndex
+        ))
+        _selectedItemID = State(initialValue: ReaderWholeBookPagedItem.spread(
+            section: section,
+            spread: initialSpread
         ).id)
+    }
+
+    private var isDualPageActive: Bool {
+        ReaderDualPagePlanner.shouldUseDualPage(
+            mode: dualPageMode,
+            readingMode: readingMode,
+            viewportSize: displaySize,
+            hasActiveVerticalFold: duoMetrics.activeFoldDivision?.axis == .vertical
+        )
     }
 
     var body: some View {
@@ -151,7 +213,7 @@ struct ReaderWholeBookPagedView: View {
                 }
             }
             .frame(width: displaySize.width, height: displaySize.height)
-            .background(Color.black)
+            .background(backgroundColor)
             .environment(\.layoutDirection, readingMode == .rightToLeft ? .rightToLeft : .leftToRight)
             .readerInteractionGesture(
                 size: displaySize,
@@ -173,17 +235,25 @@ struct ReaderWholeBookPagedView: View {
                 chapterLoadOverlay
             }
             .onAppear {
+                reconcileSelectedItemForCurrentPage()
                 focusLoadableImages(aroundItemID: selectedItemID)
                 reportPosition(forItemID: selectedItemID)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-                    proxy.scrollTo(selectedItemID, anchor: pageAnchor)
-                }
+                restoreScrollPosition(toItemID: selectedItemID, proxy: proxy)
             }
             .onDisappear {
                 appendTask?.cancel()
                 appendTask = nil
                 preloadTask?.cancel()
                 preloadTask = nil
+            }
+            .onChange(of: displaySize) { _ in
+                reanchorAfterLayoutChange(proxy: proxy)
+            }
+            .onChange(of: isDualPageActive) { _ in
+                reanchorAfterLayoutChange(proxy: proxy)
+            }
+            .onChange(of: dualPageCoverSingle) { _ in
+                reanchorAfterLayoutChange(proxy: proxy)
             }
             .onChange(of: sections.count) { _ in
                 guard pendingForwardTurn else { return }
@@ -196,10 +266,36 @@ struct ReaderWholeBookPagedView: View {
         }
     }
 
+    private static func spreads(
+        for section: ReaderWholeBookChapterSection,
+        isDualPage: Bool,
+        coverSingle: Bool
+    ) -> [ReaderDualPageSpread] {
+        guard isDualPage else {
+            return section.images.indices.map {
+                ReaderDualPageSpread(spreadIndex: $0, pageIndices: [$0])
+            }
+        }
+        return ReaderDualPagePlanner.buildSpreads(
+            pageCount: section.images.count,
+            coverSingle: coverSingle
+        ) { index in
+            ReaderImageAspectRatioCache.shared.aspectRatio(for: section.images[index].urlString)
+        }
+    }
+
     private var pagedItems: [ReaderWholeBookPagedItem] {
-        sections.flatMap { section in
-            var items = section.images.indices.map {
-                ReaderWholeBookPagedItem.page(section: section, pageIndex: $0)
+        _ = spreadAspectRatioRevision
+        let dualPage = isDualPageActive
+        let coverSingle = dualPageCoverSingle
+        return sections.flatMap { section in
+            let sectionSpreads = Self.spreads(
+                for: section,
+                isDualPage: dualPage,
+                coverSingle: coverSingle
+            )
+            var items = sectionSpreads.map {
+                ReaderWholeBookPagedItem.spread(section: section, spread: $0)
             }
             if showsChapterComments {
                 items.append(.comments(section: section))
@@ -243,21 +339,57 @@ struct ReaderWholeBookPagedView: View {
     private var pagedContent: some View {
         ForEach(pagedItems, id: \.id) { item in
             switch item {
-            case .page(let section, let pageIndex):
-                ReaderImageView(
-                    image: section.images[pageIndex],
-                    retryCount: retryCount,
-                    retryInterval: retryInterval,
-                    targetPixelWidth: targetPixelWidth,
-                    containerSize: displaySize,
-                    isLoadAllowed: loadableImageIDs.contains(section.images[pageIndex].urlString),
-                    zoomConfiguration: zoomConfiguration,
-                    dimsImage: dimsImages,
-                    pageNumber: pageIndex + 1
-                )
+            case .spread(let section, let spread):
+                Group {
+                    if isDualPageActive && !spread.isSinglePage {
+                        ReaderDualPageSpreadView(
+                            spread: spread,
+                            images: section.images,
+                            readingMode: readingMode,
+                            containerSize: displaySize,
+                            duoMetrics: duoMetrics,
+                            alignsToFold: dualPageAlignsToFold,
+                            retryCount: retryCount,
+                            retryInterval: retryInterval,
+                            displayScale: displayScale,
+                            isLoadAllowed: { pageIndex in
+                                section.images.indices.contains(pageIndex)
+                                    && loadableImageIDs.contains(section.images[pageIndex].urlString)
+                            },
+                            zoomConfiguration: zoomConfiguration,
+                            dimsImages: dimsImages,
+                            backgroundColor: backgroundColor,
+                            onAspectRatioResolved: { _, aspectRatio in
+                                if ReaderDualPagePlanner.isLandscapeSpreadImage(aspectRatio: aspectRatio) {
+                                    spreadAspectRatioRevision &+= 1
+                                }
+                            }
+                        )
+                    } else if section.images.indices.contains(spread.primaryPageIndex) {
+                        let pageIndex = spread.primaryPageIndex
+                        ReaderImageView(
+                            image: section.images[pageIndex],
+                            retryCount: retryCount,
+                            retryInterval: retryInterval,
+                            targetPixelWidth: targetPixelWidth,
+                            containerSize: displaySize,
+                            isLoadAllowed: loadableImageIDs.contains(section.images[pageIndex].urlString),
+                            zoomConfiguration: zoomConfiguration,
+                            dimsImage: dimsImages,
+                            pageNumber: pageIndex + 1,
+                            onAspectRatioResolved: { aspectRatio in
+                                if isDualPageActive,
+                                   ReaderDualPagePlanner.isLandscapeSpreadImage(aspectRatio: aspectRatio) {
+                                    spreadAspectRatioRevision &+= 1
+                                }
+                            }
+                        )
+                    }
+                }
                 .frame(width: displaySize.width, height: displaySize.height)
                 .id(item.id)
                 .onAppear {
+                    guard !isRestoringLayoutPosition else { return }
                     select(item)
                 }
             case .comments(let section):
@@ -272,6 +404,7 @@ struct ReaderWholeBookPagedView: View {
                 .frame(width: displaySize.width, height: displaySize.height)
                 .id(item.id)
                 .onAppear {
+                    guard !isRestoringLayoutPosition else { return }
                     selectedItemID = item.id
                 }
             }
@@ -301,23 +434,55 @@ struct ReaderWholeBookPagedView: View {
         }
     }
 
+    private func reconcileSelectedItemForCurrentPage() {
+        if let match = pagedItems.first(where: {
+            $0.contains(chapterIndex: selectedPage.chapterIndex, pageIndex: selectedPage.pageIndex)
+        }) {
+            selectedItemID = match.id
+        }
+    }
+
+    private func reanchorAfterLayoutChange(proxy: ScrollViewProxy) {
+        reconcileSelectedItemForCurrentPage()
+        focusLoadableImages(aroundItemID: selectedItemID)
+        restoreScrollPosition(toItemID: selectedItemID, proxy: proxy)
+    }
+
+    private func restoreScrollPosition(toItemID itemID: String, proxy: ScrollViewProxy) {
+        let token = UUID()
+        layoutRestoreToken = token
+        isRestoringLayoutPosition = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            guard layoutRestoreToken == token else { return }
+            proxy.scrollTo(itemID, anchor: pageAnchor)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                guard layoutRestoreToken == token else { return }
+                isRestoringLayoutPosition = false
+            }
+        }
+    }
+
     private func select(_ item: ReaderWholeBookPagedItem) {
-        guard case .page(let section, let pageIndex) = item else { return }
+        guard case .spread(let section, let spread) = item else { return }
         selectedItemID = item.id
+        selectedPage = ReaderWholeBookPageID(
+            chapterIndex: section.chapterIndex,
+            pageIndex: spread.primaryPageIndex
+        )
         focusLoadableImages(aroundItemID: item.id)
-        onPositionChange(section.chapterIndex, pageIndex, section.images.count)
+        onPositionChange(section.chapterIndex, spread.primaryPageIndex, section.images.count)
         if section.chapterIndex == sections.last?.chapterIndex,
-           pageIndex >= max(section.images.count - chapterLoadThreshold, 0) {
+           spread.lastPageIndex >= max(section.images.count - chapterLoadThreshold, 0) {
             requestNextChapter()
         }
     }
 
     private func reportPosition(forItemID itemID: String) {
         guard let item = pagedItems.first(where: { $0.id == itemID }),
-              case .page(let section, let pageIndex) = item else {
+              case .spread(let section, let spread) = item else {
             return
         }
-        onPositionChange(section.chapterIndex, pageIndex, section.images.count)
+        onPositionChange(section.chapterIndex, spread.primaryPageIndex, section.images.count)
     }
 
     private func focusLoadableImages(aroundItemID itemID: String) {
@@ -326,10 +491,14 @@ struct ReaderWholeBookPagedView: View {
         let radius = min(max(preloadImageCount, 0), 15)
         let start = max(center - radius, 0)
         let end = min(center + radius, items.count - 1)
-        let imageIDs = Set(items[start...end].compactMap { item -> String? in
-            guard case .page(let section, let pageIndex) = item else { return nil }
-            return section.images[pageIndex].urlString
-        })
+        var imageIDs = Set<String>()
+        for item in items[start...end] {
+            if case .spread(let section, let spread) = item {
+                for pageIndex in spread.pageIndices where section.images.indices.contains(pageIndex) {
+                    imageIDs.insert(section.images[pageIndex].urlString)
+                }
+            }
+        }
         if imageIDs != loadableImageIDs {
             loadableImageIDs = imageIDs
         }
@@ -339,11 +508,15 @@ struct ReaderWholeBookPagedView: View {
             count: radius,
             total: items.count
         )
-        let urlsToPreload: [String] = orderedIndices.compactMap { idx in
-            guard case .page(let section, let pageIndex) = items[idx] else { return nil }
-            return section.images[pageIndex].urlString
+        var urlsToPreload: [String] = []
+        for idx in orderedIndices {
+            if case .spread(let section, let spread) = items[idx] {
+                for pageIndex in spread.pageIndices where section.images.indices.contains(pageIndex) {
+                    urlsToPreload.append(section.images[pageIndex].urlString)
+                }
+            }
         }
-        let decodeWidth = targetPixelWidth
+        let decodeWidth = isDualPageActive ? targetPixelWidth.map { max($0 / 2, 1) } : targetPixelWidth
         preloadTask?.cancel()
         preloadTask = Task(priority: .utility) {
             await ReaderImageDecoder.preload(urlStrings: urlsToPreload, targetPixelWidth: decodeWidth)
@@ -368,6 +541,12 @@ struct ReaderWholeBookPagedView: View {
 
         let target = items[targetIndex]
         selectedItemID = target.id
+        if case .spread(let section, let spread) = target {
+            selectedPage = ReaderWholeBookPageID(
+                chapterIndex: section.chapterIndex,
+                pageIndex: spread.primaryPageIndex
+            )
+        }
         focusLoadableImages(aroundItemID: target.id)
         if animated {
             withAnimation(.easeInOut(duration: 0.22)) {
@@ -376,8 +555,8 @@ struct ReaderWholeBookPagedView: View {
         } else {
             proxy.scrollTo(target.id, anchor: pageAnchor)
         }
-        if case .page(let section, let pageIndex) = target {
-            onPositionChange(section.chapterIndex, pageIndex, section.images.count)
+        if case .spread(let section, let spread) = target {
+            onPositionChange(section.chapterIndex, spread.primaryPageIndex, section.images.count)
         }
     }
 
@@ -437,7 +616,11 @@ struct ReaderWholeBookPagedView: View {
             return
         }
         let pageIndex = min(max(request.pageIndex, 0), section.images.count - 1)
-        let target = ReaderWholeBookPagedItem.page(section: section, pageIndex: pageIndex)
+        selectedPage = ReaderWholeBookPageID(chapterIndex: section.chapterIndex, pageIndex: pageIndex)
+        let targetItem = pagedItems.first {
+            $0.contains(chapterIndex: section.chapterIndex, pageIndex: pageIndex)
+        }
+        guard let target = targetItem else { return }
         selectedItemID = target.id
         focusLoadableImages(aroundItemID: target.id)
         withAnimation(.easeInOut(duration: 0.22)) {

@@ -22,6 +22,8 @@ struct ReaderWholeBookContinuousView: View {
     let retryInterval: Double
     let targetPixelWidth: Int?
     let displaySize: CGSize
+    let continuousWidthMode: ReaderContinuousWidthMode
+    let backgroundColor: Color
     let zoomConfiguration: ReaderZoomConfiguration
     let dimsImages: Bool
     let showsChapterComments: Bool
@@ -71,6 +73,8 @@ struct ReaderWholeBookContinuousView: View {
         retryInterval: Double,
         targetPixelWidth: Int?,
         displaySize: CGSize,
+        continuousWidthMode: ReaderContinuousWidthMode = .comfortable,
+        backgroundColor: Color = .black,
         zoomConfiguration: ReaderZoomConfiguration,
         dimsImages: Bool,
         showsChapterComments: Bool,
@@ -102,6 +106,8 @@ struct ReaderWholeBookContinuousView: View {
         self.retryInterval = retryInterval
         self.targetPixelWidth = targetPixelWidth
         self.displaySize = displaySize
+        self.continuousWidthMode = continuousWidthMode
+        self.backgroundColor = backgroundColor
         self.zoomConfiguration = zoomConfiguration
         self.dimsImages = dimsImages
         self.showsChapterComments = showsChapterComments
@@ -145,7 +151,7 @@ struct ReaderWholeBookContinuousView: View {
                                     retryCount: retryCount,
                                     retryInterval: retryInterval,
                                     targetPixelWidth: targetPixelWidth,
-                                    displayWidth: displaySize.width,
+                                    displayWidth: effectiveContentWidth,
                                     containerSize: nil,
                                     isLoadAllowed: loadableImageIDs.contains(section.images[pageIndex].urlString),
                                     zoomConfiguration: zoomConfiguration,
@@ -198,13 +204,15 @@ struct ReaderWholeBookContinuousView: View {
 
                     chapterAppendFooter
                 }
+                .frame(width: effectiveContentWidth)
+                .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)
                 .readerContinuousScrollBridge(scrollBridge) { metrics in
                     handleScrollMetrics(metrics)
                 }
             }
             .coordinateSpace(name: coordinateSpaceName)
-            .background(Color.black)
+            .background(backgroundColor)
             .ignoresSafeArea(.container)
             .readerInteractionGesture(
                 size: displaySize,
@@ -234,7 +242,7 @@ struct ReaderWholeBookContinuousView: View {
             .onPreferenceChange(ReaderWholeBookVisiblePageFramesPreferenceKey.self) { pageFrames in
                 syncVisiblePage(pageFrames, proxy: proxy)
             }
-            .onChange(of: displaySize.width) { width in
+            .onChange(of: effectiveContentWidth) { width in
                 viewportPosition.updateViewportWidth(
                     width,
                     isUserInteracting: scrollBridge.isUserInteracting
@@ -321,6 +329,10 @@ struct ReaderWholeBookContinuousView: View {
         !sequence.canAppend
     }
 
+    private var effectiveContentWidth: CGFloat {
+        continuousWidthMode.effectiveWidth(for: displaySize.width)
+    }
+
     private var smoothAutoPagingPointsPerSecond: CGFloat {
         guard displaySize.height.isFinite,
               displaySize.height > 0,
@@ -362,7 +374,7 @@ struct ReaderWholeBookContinuousView: View {
         .foregroundStyle(.white.opacity(0.82))
         .frame(maxWidth: .infinity)
         .padding(.vertical, 24)
-        .background(Color.black)
+        .background(backgroundColor)
     }
 
     @ViewBuilder
@@ -404,7 +416,7 @@ struct ReaderWholeBookContinuousView: View {
         #if os(iOS)
         if let adjustment = viewportPosition.updateFrames(
             pageFrames,
-            viewportWidth: displaySize.width,
+            viewportWidth: effectiveContentWidth,
             scrollY: scrollTracker.scrollY,
             isUserInteracting: scrollBridge.isUserInteracting
         ) {
