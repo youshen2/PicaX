@@ -102,6 +102,8 @@ struct ReaderQuickSettingsSheet: View {
                     #if os(iOS)
                     Toggle("阅读时保持屏幕常亮", isOn: $keepsScreenAwake)
                     Toggle("触感反馈", isOn: $hapticsEnabled)
+                    #elseif os(macOS)
+                    Toggle("阅读时保持显示器常亮", isOn: $keepsScreenAwake)
                     #endif
                 }
             }

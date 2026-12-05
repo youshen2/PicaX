@@ -596,6 +596,26 @@ final class ReaderPhotoZoomView: UIView, UIScrollViewDelegate, UIGestureRecogniz
         true
     }
 }
+#elseif os(macOS)
+struct ReaderPhotoViewImage: View {
+    let image: PicaXPlatformImage
+    let imageID: String
+    var horizontalAlignment: ReaderImageHorizontalAlignment = .center
+    var backgroundColor: Color = .black
+    let configuration: ReaderZoomConfiguration
+    let dimsImage: Bool
+
+    var body: some View {
+        MacOSReaderZoomView(
+            image: image,
+            imageID: imageID,
+            horizontalAlignment: horizontalAlignment,
+            backgroundColor: backgroundColor,
+            configuration: configuration,
+            dimsImage: dimsImage
+        )
+    }
+}
 #else
 struct ReaderPhotoViewImage: View {
     let image: PicaXPlatformImage

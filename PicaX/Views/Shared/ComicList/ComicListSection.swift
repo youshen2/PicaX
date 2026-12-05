@@ -5,6 +5,11 @@ struct ComicListSection: View {
     @EnvironmentObject private var blockingKeywords: BlockingKeywordService
     @EnvironmentObject private var readLater: ReadLaterService
     @EnvironmentObject private var platformAccounts: PlatformAccountService
+    #if os(macOS)
+    @EnvironmentObject private var macOSRouter: MacOSAppRouter
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage(MacOSSettingsKey.opensReaderInStandaloneWindow) private var opensReaderInStandaloneWindow = true
+    #endif
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @AppStorage(ComicListSettingsKey.layoutMode) private var layoutMode = ComicListLayoutMode.list.rawValue
     @AppStorage(AppAppearanceSettingsKey.usesAdaptiveWideLayout) private var usesAdaptiveWideLayout = true
@@ -68,6 +73,7 @@ struct ComicListSection: View {
         }
         .sheet(isPresented: $showsBlockingDetails) {
             BlockedComicResultsSheet(matches: renderSnapshot.blockedComics, service: service)
+                .picaxMacSheetFrame(width: 500, height: 520)
         }
         .sheet(item: $favoriteContext) { context in
             FavoriteSelectionSheet(
@@ -76,6 +82,7 @@ struct ComicListSection: View {
                 account: platformAccounts.account(for: context.item.platform)
             )
             .picaxPresentationDetents([.medium, .large])
+            .picaxMacSheetFrame(width: 460, height: 480)
         }
         .alert("打开失败", isPresented: readerErrorBinding) {
             Button("好", role: .cancel) {}
@@ -476,10 +483,18 @@ struct ComicListSection: View {
             if let readAllAction {
                 readAllAction()
             } else {
-                readingListRequest = ReadingListRequest(
+                let request = ReadingListRequest(
                     title: readAllTitle,
                     entries: comics.map(ReadingListEntry.online)
                 )
+                #if os(macOS)
+                if opensReaderInStandaloneWindow {
+                    let windowID = macOSRouter.registerReader(.readingList(request: request))
+                    openWindow(id: MacOSWindowID.reader, value: windowID)
+                    return
+                }
+                #endif
+                readingListRequest = request
             }
         } label: {
             if isPreparingReadAll {
@@ -498,7 +513,22 @@ struct ComicListSection: View {
         for row: ComicListDisplayedRow,
         layoutMode: ComicListLayoutMode
     ) -> some View {
-        ComicListHoistedActionLink(
+        let openDetailInNewWindowAction: ((ComicListItem) -> Void)?
+        let readInNewWindowAction: ((ComicListItem, Bool) -> Void)?
+        #if os(macOS)
+        openDetailInNewWindowAction = { comic in
+            let windowID = macOSRouter.registerDetail(comic)
+            openWindow(id: MacOSWindowID.comicDetail, value: windowID)
+        }
+        readInNewWindowAction = { comic, ignoresHistory in
+            prepareReader(for: comic, ignoresHistoryProgress: ignoresHistory, forceNewWindow: true)
+        }
+        #else
+        openDetailInNewWindowAction = nil
+        readInNewWindowAction = nil
+        #endif
+
+        return ComicListHoistedActionLink(
             item: row.item,
             layoutMode: layoutMode,
             hasReadingProgress: row.hasReadingProgress,
@@ -521,6 +551,8 @@ struct ComicListSection: View {
             onToggleReadLater: { comic in
                 toggleReadLater(for: comic)
             },
+            onOpenDetailInNewWindow: openDetailInNewWindowAction,
+            onReadInNewWindow: readInNewWindowAction,
             onDeleteItem: onDeleteItem
         )
         .disabled(isPreparingReader)
@@ -537,7 +569,11 @@ struct ComicListSection: View {
     }
 
     @MainActor
-    private func prepareReader(for item: ComicListItem, ignoresHistoryProgress: Bool) {
+    private func prepareReader(
+        for item: ComicListItem,
+        ignoresHistoryProgress: Bool,
+        forceNewWindow: Bool = false
+    ) {
         guard !isPreparingReader else { return }
         isPreparingReader = true
         readerErrorMessage = nil
@@ -546,6 +582,17 @@ struct ComicListSection: View {
             defer { isPreparingReader = false }
             do {
                 let detail = try await service.loadDetail(item: item, account: account)
+                #if os(macOS)
+                if forceNewWindow || opensReaderInStandaloneWindow {
+                    let windowID = macOSRouter.registerReader(.online(
+                        detail: detail,
+                        chapterIndex: 0,
+                        ignoresHistoryProgress: ignoresHistoryProgress
+                    ))
+                    openWindow(id: MacOSWindowID.reader, value: windowID)
+                    return
+                }
+                #endif
                 readerRequest = ComicListReaderRequest(detail: detail, ignoresHistoryProgress: ignoresHistoryProgress)
             } catch {
                 readerErrorMessage = error.localizedDescription

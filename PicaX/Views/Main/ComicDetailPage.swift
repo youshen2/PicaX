@@ -4,6 +4,10 @@ struct ComicDetailPage: View {
     @EnvironmentObject private var platformAccounts: PlatformAccountService
     @EnvironmentObject private var readingHistory: ReadingHistoryService
     @EnvironmentObject private var readLater: ReadLaterService
+    #if os(macOS)
+    @EnvironmentObject private var macOSRouter: MacOSAppRouter
+    @Environment(\.openWindow) private var openWindow
+    #endif
     @Environment(\.openURL) private var openURL
 
     let item: ComicListItem
@@ -65,10 +69,12 @@ struct ComicDetailPage: View {
                 account: platformAccounts.account(for: context.item.platform)
             )
             .picaxPresentationDetents([.medium, .large])
+            .picaxMacSheetFrame(width: 460, height: 480)
         }
         .sheet(item: $downloadContext) { context in
             DownloadSelectionSheet(detail: context.detail)
                 .picaxPresentationDetents([.medium, .large])
+                .picaxMacSheetFrame(width: 500, height: 540)
         }
         .picaxNavigationDestination(item: $otherSourcesRequest) { request in
             OtherComicSourcesPage(item: request.item, service: service)
@@ -86,6 +92,7 @@ struct ComicDetailPage: View {
                 }
                 .disabled(viewModel.loadedDetail == nil)
                 .accessibilityLabel(isLocallyFavorited ? "已收藏 · 管理收藏夹" : "收藏")
+                .help(isLocallyFavorited ? "管理收藏夹" : "收藏")
 
                 Button {
                     toggleReadLater()
@@ -93,6 +100,7 @@ struct ComicDetailPage: View {
                     readLaterToolbarContent
                 }
                 .accessibilityLabel(readLater.contains(readLaterItem) ? "移出稍后再读" : "稍后再读")
+                .help(readLater.contains(readLaterItem) ? "移出稍后再读" : "加入稍后再读")
 
                 moreActionsMenu
             }
@@ -118,6 +126,23 @@ struct ComicDetailPage: View {
 
     private var moreActionsMenu: some View {
         Menu {
+            #if os(macOS)
+            if let detail = viewModel.loadedDetail, !detail.chapters.isEmpty {
+                Button {
+                    let id = macOSRouter.registerReader(.online(
+                        detail: detail,
+                        chapterIndex: 0,
+                        ignoresHistoryProgress: false
+                    ))
+                    openWindow(id: MacOSWindowID.reader, value: id)
+                } label: {
+                    Label("在新窗口中阅读", systemImage: "macwindow.badge.plus")
+                }
+
+                Divider()
+            }
+            #endif
+
             if canDownloadLoadedDetail, let detail = viewModel.loadedDetail {
                 Button {
                     AppHaptics.lightImpact()
@@ -260,6 +285,11 @@ private struct ComicDetailContent: View {
     @EnvironmentObject private var platformAccounts: PlatformAccountService
     @EnvironmentObject private var readingHistory: ReadingHistoryService
     @EnvironmentObject private var downloadService: DownloadService
+    #if os(macOS)
+    @EnvironmentObject private var macOSRouter: MacOSAppRouter
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage(MacOSSettingsKey.opensReaderInStandaloneWindow) private var opensReaderInStandaloneWindow = true
+    #endif
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage(DetailSettingsKey.chapterSortOrder) private var chapterSortOrder = ComicDetailChapterSortOrder.ascending.rawValue
     @AppStorage(DetailSettingsKey.showsChaptersAsSection) private var showsChaptersAsSection = false
@@ -331,6 +361,7 @@ private struct ComicDetailContent: View {
                 account: platformAccounts.account(for: context.item.platform)
             )
             .picaxPresentationDetents([.medium, .large])
+            .picaxMacSheetFrame(width: 520, height: 560)
         }
     }
 
@@ -369,7 +400,7 @@ private struct ComicDetailContent: View {
             initialPageIndex = 0
         }
 
-        localReaderRequest = DownloadedComicReaderRequest(
+        let request = DownloadedComicReaderRequest(
             record: record,
             detail: localDetail(for: record, downloadedChapters: downloadedChapters),
             localChapterIndexes: localChapterIndexes,
@@ -378,6 +409,29 @@ private struct ComicDetailContent: View {
             ignoresHistoryProgress: true,
             recordsReadingHistory: recordsDownloadedReadingHistory
         )
+        #if os(macOS)
+        if opensReaderInStandaloneWindow {
+            let windowID = macOSRouter.registerReader(.downloaded(request: request))
+            openWindow(id: MacOSWindowID.reader, value: windowID)
+            return
+        }
+        #endif
+        localReaderRequest = request
+    }
+
+    private func openOnlineReader(target: ComicReaderTarget) {
+        #if os(macOS)
+        if opensReaderInStandaloneWindow {
+            let windowID = macOSRouter.registerReader(.online(
+                detail: detail,
+                chapterIndex: target.chapterIndex,
+                ignoresHistoryProgress: target.ignoresProgress
+            ))
+            openWindow(id: MacOSWindowID.reader, value: windowID)
+            return
+        }
+        #endif
+        readerTarget = target
     }
 
     private func localDetail(for record: DownloadRecord, downloadedChapters: [DownloadedChapterRecord]) -> ComicDetailInfo {
@@ -454,7 +508,11 @@ private struct ComicDetailContent: View {
         if duoMetrics.activeFoldDivision?.axis == .vertical && viewportSize.width >= 560 {
             return true
         }
+        #if os(macOS)
+        return viewportSize.width >= 720
+        #else
         return horizontalSizeClass == .regular && viewportSize.width >= 720
+        #endif
     }
 
     @ViewBuilder
@@ -510,7 +568,7 @@ private struct ComicDetailContent: View {
                         canOpenLocalReader: downloadedRecord?.chapters.isEmpty == false,
                         downloadedChapterIndexes: downloadedChapterIndexes,
                         onOpenReader: { target in
-                            readerTarget = target
+                            openOnlineReader(target: target)
                         },
                         onOpenLocalReader: {
                             openDownloadedReader()
@@ -558,7 +616,7 @@ private struct ComicDetailContent: View {
                     ForEach(sortedChapterDisplayItems) { item in
                         Button {
                             AppHaptics.selection()
-                            readerTarget = ComicReaderTarget(chapterIndex: item.originalIndex, ignoresProgress: true)
+                            openOnlineReader(target: ComicReaderTarget(chapterIndex: item.originalIndex, ignoresProgress: true))
                         } label: {
                             ComicChapterRow(
                                 chapter: item.chapter,

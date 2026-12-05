@@ -4,6 +4,11 @@ import UniformTypeIdentifiers
 struct DownloadListPage: View {
     @EnvironmentObject private var downloadService: DownloadService
     @EnvironmentObject private var downloadTaskStore: DownloadTaskStore
+    #if os(macOS)
+    @EnvironmentObject private var macOSRouter: MacOSAppRouter
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage(MacOSSettingsKey.opensReaderInStandaloneWindow) private var opensReaderInStandaloneWindow = true
+    #endif
     let service: ComicContentService
 
     @State private var showsQueueSheet = false
@@ -29,7 +34,7 @@ struct DownloadListPage: View {
     @State private var showsPDFExporter = false
     @State private var exportFeedback: DownloadArchiveExportFeedback?
     @State private var toastMessage: PicaxToastMessage?
-    #if os(iOS)
+    #if os(iOS) || os(macOS)
     @State private var isEditingDownloads = false
     @State private var selectedRecordIDs: Set<String> = []
     @State private var showsBatchDeleteConfirmation = false
@@ -48,7 +53,7 @@ struct DownloadListPage: View {
         )
         .toolbar {
             ToolbarItemGroup(placement: .picaxTopBarTrailing) {
-                #if os(iOS)
+                #if os(iOS) || os(macOS)
                 if !displayRecords.isEmpty {
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) {
@@ -64,10 +69,23 @@ struct DownloadListPage: View {
                 }
                 #endif
 
+                #if os(macOS)
+                Button {
+                    if let url = downloadService.downloadsRootDirectoryURL() {
+                        MacOSDesktopService.openDirectoryInFinder(url)
+                    }
+                } label: {
+                    Image(systemName: "folder")
+                }
+                .accessibilityLabel("在访达中打开下载目录")
+                .help("在访达中打开下载目录 (⇧⌘O)")
+                #endif
+
                 Button { showsLocalImporter = true } label: {
                     Image(systemName: "square.and.arrow.down")
                 }
                 .accessibilityLabel("导入本地漫画")
+                .help("导入本地漫画")
 
                 Button {
                     showsQueueSheet = true
@@ -75,6 +93,7 @@ struct DownloadListPage: View {
                     queueToolbarIcon
                 }
                 .accessibilityLabel(queueToolbarAccessibilityLabel)
+                .help(queueToolbarAccessibilityLabel)
 
                 Button {
                     showsFilterSheet = true
@@ -82,9 +101,10 @@ struct DownloadListPage: View {
                     Image(systemName: hasActiveFilters ? "line.3.horizontal.decrease.circle.fill" : "slider.horizontal.3")
                 }
                 .accessibilityLabel("高级筛选")
+                .help("高级筛选")
             }
         }
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         .safeAreaInset(edge: .bottom) {
             if isEditingDownloads {
                 batchSelectionBar
@@ -103,11 +123,18 @@ struct DownloadListPage: View {
             Text("此操作会删除所选漫画的全部本地文件，无法恢复。")
         }
         #endif
-        .sheet(isPresented: $showsLocalImporter) { LocalComicImportSheet() }
-        .sheet(item: $integrityRecord) { DownloadIntegritySheet(record: $0) }
+        .sheet(isPresented: $showsLocalImporter) {
+            LocalComicImportSheet()
+                .picaxMacSheetFrame(width: 500, height: 420)
+        }
+        .sheet(item: $integrityRecord) {
+            DownloadIntegritySheet(record: $0)
+                .picaxMacSheetFrame(width: 480, height: 420)
+        }
         .sheet(isPresented: $showsQueueSheet) {
             DownloadQueueSheet()
                 .picaxPresentationDetents([.medium, .large])
+                .picaxMacSheetFrame(width: 540, height: 520)
         }
         .sheet(isPresented: $showsFilterSheet) {
             DownloadAdvancedFilterSheet(
@@ -117,6 +144,7 @@ struct DownloadListPage: View {
                 sortDirection: $sortDirection
             )
             .picaxPresentationDetents([.medium, .large])
+            .picaxMacSheetFrame(width: 460, height: 460)
         }
         .fileExporter(
             isPresented: $showsArchiveExporter,
@@ -150,12 +178,13 @@ struct DownloadListPage: View {
         .sheet(item: $selectedRecord) { record in
             DownloadedComicInfoSheet(record: record, service: service) { request in
                 selectedRecord = nil
-                readerRequest = request
+                openDownloadedReader(request)
             } openSearch: { request in
                 selectedRecord = nil
                 searchRequest = request
             }
             .picaxPresentationDetents([.medium, .large])
+            .picaxMacSheetFrame(width: 540, height: 580)
         }
         .picaxNavigationDestination(item: $readerRequest) { request in
             DownloadedComicReaderPage(request: request, service: service)
@@ -243,6 +272,12 @@ struct DownloadListPage: View {
         .environment(\.editMode, .constant(isEditingDownloads ? .active : .inactive))
         .picaxInsetGroupedListStyle()
         .background(AppColor.groupedBackground)
+        #elseif os(macOS)
+        List(selection: isEditingDownloads ? $selectedRecordIDs : nil) {
+            downloadListContent
+        }
+        .picaxInsetGroupedListStyle()
+        .background(AppColor.groupedBackground)
         #else
         List {
             downloadListContent
@@ -294,7 +329,7 @@ struct DownloadListPage: View {
                 if !readableDisplayRecords.isEmpty && !isBatchEditingActive {
                     Button {
                         Task { @MainActor in
-                            readingListRequest = ReadingListRequest(
+                            let request = ReadingListRequest(
                                 title: "已下载",
                                 entries: readableDisplayRecords.map { record in
                                     ReadingListEntry.downloaded(
@@ -303,6 +338,7 @@ struct DownloadListPage: View {
                                     )
                                 }
                             )
+                            openReadingList(request)
                         }
                     } label: {
                         Label("阅读全部（\(readableDisplayRecords.count)）", systemImage: "play.circle")
@@ -340,6 +376,18 @@ struct DownloadListPage: View {
         }
         .tag(record.id)
         .contextMenu {
+            #if os(macOS)
+            if let localDirectoryURL = downloadService.localComicDirectoryURL(for: record) {
+                Button {
+                    MacOSDesktopService.revealInFinder(localDirectoryURL)
+                } label: {
+                    Label("在访达中显示", systemImage: "folder")
+                }
+
+                Divider()
+            }
+            #endif
+
             Button {
                 integrityRecord = record
             } label: {
@@ -380,14 +428,36 @@ struct DownloadListPage: View {
     }
 
     private var isBatchEditingActive: Bool {
-        #if os(iOS)
+        #if os(iOS) || os(macOS)
         isEditingDownloads
         #else
         false
         #endif
     }
 
-    #if os(iOS)
+    private func openDownloadedReader(_ request: DownloadedComicReaderRequest) {
+        #if os(macOS)
+        if opensReaderInStandaloneWindow {
+            let windowID = macOSRouter.registerReader(.downloaded(request: request))
+            openWindow(id: MacOSWindowID.reader, value: windowID)
+            return
+        }
+        #endif
+        readerRequest = request
+    }
+
+    private func openReadingList(_ request: ReadingListRequest) {
+        #if os(macOS)
+        if opensReaderInStandaloneWindow {
+            let windowID = macOSRouter.registerReader(.readingList(request: request))
+            openWindow(id: MacOSWindowID.reader, value: windowID)
+            return
+        }
+        #endif
+        readingListRequest = request
+    }
+
+    #if os(iOS) || os(macOS)
     private var batchSelectionBar: some View {
         VStack(spacing: 0) {
             Divider()

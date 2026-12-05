@@ -168,6 +168,7 @@ struct ComicDetailHeader: View {
         }
         .sheet(isPresented: $showsCoverPreview) {
             ZoomableCoverPreview(url: detail.item.coverURL, accentColor: detail.item.accentColor)
+                .picaxMacSheetFrame(width: 620, height: 680)
         }
         .sheet(isPresented: $showsChapters) {
             ChapterListSheet(
@@ -180,6 +181,7 @@ struct ComicDetailHeader: View {
                 onOpenReader(ComicReaderTarget(chapterIndex: index, ignoresProgress: true))
             }
             .picaxPresentationDetents([.medium, .large])
+            .picaxMacSheetFrame(width: 480, height: 540)
         }
         .task(id: "\(detail.item.coverURLString)-\(usesCoverAccent)") {
             guard usesCoverAccent else {
@@ -191,7 +193,11 @@ struct ComicDetailHeader: View {
     }
 
     private var usesRegularMetrics: Bool {
+        #if os(macOS)
+        true
+        #else
         horizontalSizeClass == .regular
+        #endif
     }
 
     private var historyProgress: ReadingProgress? {

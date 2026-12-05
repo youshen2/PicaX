@@ -684,6 +684,8 @@ enum ReaderIdleTimerKeeper {
         guard activeTokens.insert(token).inserted else { return }
         #if os(iOS)
         UIApplication.shared.isIdleTimerDisabled = true
+        #elseif os(macOS)
+        MacOSDisplaySleepKeeper.acquire(token: token)
         #endif
     }
 
@@ -693,6 +695,8 @@ enum ReaderIdleTimerKeeper {
         if activeTokens.isEmpty {
             UIApplication.shared.isIdleTimerDisabled = false
         }
+        #elseif os(macOS)
+        MacOSDisplaySleepKeeper.release(token: token)
         #endif
     }
 }
@@ -813,8 +817,11 @@ struct ReaderSmoothAutoPagingModifier: ViewModifier {
                 guard isEnabled,
                       pointsPerSecond.isFinite,
                       pointsPerSecond > 0 else {
+                    ReaderIdleTimerKeeper.release(token: idleTimerToken)
                     return
                 }
+                ReaderIdleTimerKeeper.acquire(token: idleTimerToken)
+                defer { ReaderIdleTimerKeeper.release(token: idleTimerToken) }
 
                 let frameDelay: UInt64 = 16_666_667
                 var previousTimestamp = ProcessInfo.processInfo.systemUptime

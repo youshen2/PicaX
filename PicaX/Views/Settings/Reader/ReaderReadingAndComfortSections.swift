@@ -42,6 +42,8 @@ struct ReaderReadingAndComfortSections: View {
             #if os(iOS)
             Toggle("隐藏状态栏", isOn: $hidesStatusBar)
             Toggle("阅读时保持屏幕常亮", isOn: $keepsScreenAwake)
+            #elseif os(macOS)
+            Toggle("阅读时保持显示器常亮", isOn: $keepsScreenAwake)
             #else
             Toggle("隐藏状态栏", isOn: $hidesStatusBar)
             #endif

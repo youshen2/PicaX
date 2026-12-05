@@ -30,6 +30,16 @@ struct DownloadedComicDetailPage: View {
                     Label("打开联网详情页", systemImage: "network")
                 }
 
+                #if os(macOS)
+                if let localDirectoryURL = downloadService.localComicDirectoryURL(for: record) {
+                    Button {
+                        MacOSDesktopService.revealInFinder(localDirectoryURL)
+                    } label: {
+                        Label("在访达中显示", systemImage: "folder")
+                    }
+                }
+                #endif
+
                 if copyItem.copyAction != nil {
                     ComicCopyActionButton(item: copyItem)
                 }

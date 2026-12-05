@@ -37,6 +37,7 @@ struct AgeRequirementView: View {
             confirmationBar
         }
         .background(AppColor.systemBackground.ignoresSafeArea())
+        .picaxMacWindowMinSize(width: 640, height: 520)
         .alert("无法继续", isPresented: $showsUnderageMessage) {
             Button("知道了", role: .cancel) {}
         } message: {

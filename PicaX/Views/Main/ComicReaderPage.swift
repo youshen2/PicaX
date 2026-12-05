@@ -212,6 +212,7 @@ struct ComicReaderPage: View {
                         }
                     }
                 }
+                .picaxMacSheetFrame(width: 480, height: 500)
             }
             .sheet(item: $presentedChapterSheetTab) { tab in
                 ReaderChapterPickerSheet(
@@ -227,16 +228,19 @@ struct ComicReaderPage: View {
                     requestChapterLoad(at: index)
                 }
                 .picaxPresentationDetents([.medium, .large])
+                .picaxMacSheetFrame(width: 480, height: 540)
             }
             .sheet(item: $progressSelectionContext) { context in
                 ReaderProgressSelectionDialog(context: context) { pageIndex in
                     requestProgressJump(to: pageIndex, chapterIndex: context.chapterIndex)
                 }
                 .picaxPresentationDetents([.height(280), .medium])
+                .picaxMacSheetFrame(width: 420, height: 260, minWidth: 380, minHeight: 240)
             }
             .sheet(isPresented: $showsQuickSettings) {
                 ReaderQuickSettingsSheet()
                     .picaxPresentationDetents([.medium, .large])
+                    .picaxMacSheetFrame(width: 480, height: 560)
             }
             .alert("开启“阅后即焚”？", isPresented: $showsBurnAfterReadingConfirmation) {
                 Button("开启", role: .destructive) {
@@ -405,6 +409,65 @@ struct ComicReaderPage: View {
         .animation(readerChromeAnimation, value: showsReaderUI)
         .animation(.easeInOut(duration: 0.16), value: readerToastMessage)
         .animation(.easeInOut(duration: 0.18), value: chapterEndAction)
+        #if os(macOS)
+        .focusedSceneValue(
+            \.macOSReaderActions,
+            MacOSReaderFocusedActions(
+                title: viewModel.navigationTitle,
+                canLoadPreviousChapter: viewModel.canLoadPreviousChapter,
+                canLoadNextChapter: viewModel.canLoadNextChapter,
+                isAutoPaging: isAutoPaging,
+                isUIHidden: !showsReaderUI,
+                onPreviousPage: {
+                    let target = max(viewModel.currentPageIndex - 1, 0)
+                    if target != viewModel.currentPageIndex {
+                        requestProgressJump(to: target, chapterIndex: viewModel.currentChapterIndex)
+                    } else if viewModel.canLoadPreviousChapter {
+                        requestPreviousChapter()
+                    }
+                },
+                onNextPage: {
+                    let maxPage = max(viewModel.currentChapterPageCount - 1, 0)
+                    let target = min(viewModel.currentPageIndex + 1, maxPage)
+                    if target != viewModel.currentPageIndex {
+                        requestProgressJump(to: target, chapterIndex: viewModel.currentChapterIndex)
+                    } else if viewModel.canLoadNextChapter {
+                        requestNextChapter()
+                    }
+                },
+                onPreviousChapter: {
+                    if viewModel.canLoadPreviousChapter {
+                        requestPreviousChapter()
+                    }
+                },
+                onNextChapter: {
+                    if viewModel.canLoadNextChapter {
+                        requestNextChapter()
+                    }
+                },
+                onToggleUI: toggleReaderUI,
+                onToggleAutoPaging: toggleAutoPaging,
+                onShowChapters: showChapterPicker,
+                onShowBookmarks: { showsPageBookmarks = true },
+                onShowQuickSettings: { showsQuickSettings = true },
+                onToggleDualPage: {
+                    let current = ReaderDualPageMode(rawValue: dualPageModeRaw) ?? .automatic
+                    let next: ReaderDualPageMode = current == .off ? .always : .off
+                    dualPageModeRaw = next.rawValue
+                    showReaderToast(next == .off ? "已切换为单页阅读" : "已切换为双页跨页")
+                },
+                onZoomIn: {
+                    NotificationCenter.default.post(name: .picaxMacOSReaderZoomIn, object: nil)
+                },
+                onZoomOut: {
+                    NotificationCenter.default.post(name: .picaxMacOSReaderZoomOut, object: nil)
+                },
+                onResetZoom: {
+                    NotificationCenter.default.post(name: .picaxMacOSReaderResetZoom, object: nil)
+                }
+            )
+        )
+        #endif
     }
 
     @ViewBuilder

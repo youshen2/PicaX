@@ -144,6 +144,24 @@ struct StorageManagementView: View {
                 }
                 .disabled(downloadService.records.isEmpty)
             }
+
+            #if os(macOS)
+            Section("访达快捷入口") {
+                Button {
+                    if let url = downloadService.downloadsRootDirectoryURL() {
+                        MacOSDesktopService.openDirectoryInFinder(url)
+                    }
+                } label: {
+                    Label("在访达中打开下载目录", systemImage: "folder")
+                }
+
+                Button {
+                    MacOSDesktopService.openDirectoryInFinder(ImageCacheService.cacheDirectoryURL)
+                } label: {
+                    Label("在访达中打开图片缓存目录", systemImage: "photo.stack")
+                }
+            }
+            #endif
         }
         .picaxInsetGroupedListStyle()
         .navigationTitle("存储管理")

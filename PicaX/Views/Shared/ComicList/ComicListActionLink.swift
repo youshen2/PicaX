@@ -16,6 +16,8 @@ struct ComicListHoistedActionLink: View {
     let onPrepareReader: (ComicListItem, Bool) -> Void
     let onOpenFavorite: (ComicListItem) -> Void
     let onToggleReadLater: (ComicListItem) -> Void
+    var onOpenDetailInNewWindow: ((ComicListItem) -> Void)?
+    var onReadInNewWindow: ((ComicListItem, Bool) -> Void)?
     var onDeleteItem: ((ComicListItem) -> Void)?
     var onAppear: (() -> Void)?
 
@@ -112,11 +114,31 @@ struct ComicListHoistedActionLink: View {
             Label("查看详情", systemImage: "info.circle")
         }
 
+        #if os(macOS)
+        if let onOpenDetailInNewWindow {
+            Button {
+                onOpenDetailInNewWindow(item)
+            } label: {
+                Label("在新窗口中打开详情", systemImage: "macwindow.badge.plus")
+            }
+        }
+        #endif
+
         Button {
             onPrepareReader(item, !hasReadingProgress)
         } label: {
             Label(hasReadingProgress ? "继续阅读" : "从头阅读", systemImage: "book")
         }
+
+        #if os(macOS)
+        if let onReadInNewWindow {
+            Button {
+                onReadInNewWindow(item, !hasReadingProgress)
+            } label: {
+                Label("在新窗口中阅读", systemImage: "macwindow")
+            }
+        }
+        #endif
 
         if hasReadingProgress {
             Button {

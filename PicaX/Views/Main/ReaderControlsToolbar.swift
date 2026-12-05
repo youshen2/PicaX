@@ -52,15 +52,18 @@ struct ReaderControlsToolbar: ViewModifier {
                         systemImage: isAutoPaging ? "timer.circle.fill" : "timer"
                     )
                 }
+                .help(isAutoPaging ? "停止自动翻页 (Space)" : "开始自动翻页 (Space)")
 
                 Button(action: onShowChapters) {
                     Label("章节", systemImage: "list.bullet")
                 }
+                .help("章节目录 (⇧⌘C)")
 
                 if showsReadingList {
                     Button(action: onShowReadingList) {
                         Label("阅读列表", systemImage: "list.bullet.rectangle")
                     }
+                    .help("阅读列表")
                 }
             }
         }
@@ -80,11 +83,13 @@ struct ReaderControlsToolbar: ViewModifier {
                     Label("上一章", systemImage: "chevron.up")
                 }
                 .disabled(!canLoadPreviousChapter)
+                .help("上一章 ([)")
 
                 Button(action: onLoadNextChapter) {
                     Label("下一章", systemImage: "chevron.down")
                 }
                 .disabled(!canLoadNextChapter)
+                .help("下一章 (])")
 
                 if showsReadingList {
                     Button(action: onMoveNextBook) {

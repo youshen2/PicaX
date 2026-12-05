@@ -31,12 +31,39 @@ struct ZoomableCoverPreview: View {
             .picaxSensitiveImageContent(url != nil)
             .toolbar {
                 ToolbarItemGroup(placement: .picaxTopBarTrailing) {
+                    #if os(macOS)
+                    Button {
+                        adjustZoom(by: 0.8)
+                    } label: {
+                        Image(systemName: "minus.magnifyingglass")
+                    }
+                    .keyboardShortcut("-", modifiers: .command)
+                    .help("缩小 (⌘-)")
+
+                    Button {
+                        resetZoom(animated: true)
+                    } label: {
+                        Image(systemName: "1.magnifyingglass")
+                    }
+                    .keyboardShortcut("0", modifiers: .command)
+                    .help("实际大小 (⌘0)")
+
+                    Button {
+                        adjustZoom(by: 1.25)
+                    } label: {
+                        Image(systemName: "plus.magnifyingglass")
+                    }
+                    .keyboardShortcut("+", modifiers: .command)
+                    .help("放大 (⌘+)")
+                    #endif
+
                     if let url, #available(iOS 16.0, macOS 13.0, *) {
                         ShareLink(item: url) {
                             Image(systemName: "square.and.arrow.up")
                         }
                         .foregroundStyle(.white)
                         .accessibilityLabel("分享封面链接")
+                        .help("分享封面链接")
                     }
 
                     Button {
@@ -45,7 +72,9 @@ struct ZoomableCoverPreview: View {
                         Image(systemName: "xmark")
                     }
                     .foregroundStyle(.white)
+                    .keyboardShortcut(.cancelAction)
                     .accessibilityLabel("关闭")
+                    .help("关闭 (Esc)")
                 }
             }
         }
@@ -99,6 +128,18 @@ struct ZoomableCoverPreview: View {
                 lastScale = 2.5
                 offset = .zero
                 lastOffset = .zero
+            }
+        }
+    }
+
+    private func adjustZoom(by multiplier: CGFloat) {
+        let next = min(max(scale * multiplier, 1), 5)
+        if next <= 1.03 {
+            resetZoom(animated: true)
+        } else {
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                scale = next
+                lastScale = next
             }
         }
     }

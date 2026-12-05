@@ -17,6 +17,9 @@ extension View {
                 .statusBarHidden(hidesStatusBar)
                 .preferredColorScheme(.dark)
         }
+        #elseif os(macOS)
+        self
+            .toolbar(hidesNavigationBar ? .hidden : .visible, for: .windowToolbar)
         #else
         self
         #endif

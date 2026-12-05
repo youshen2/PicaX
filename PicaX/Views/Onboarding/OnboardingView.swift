@@ -43,7 +43,9 @@ struct OnboardingView: View {
         }
         .sheet(item: $legalConfirmationStep) { step in
             OnboardingLegalConfirmationView(initialStep: step)
+                .picaxMacSheetFrame(width: 540, height: 540)
         }
+        .picaxMacWindowMinSize(width: 680, height: 540)
         .onAppear {
             guard appSettings.hasAcceptedTerms,
                   !appSettings.hasAcceptedDisclaimer else {
@@ -80,7 +82,17 @@ private struct OnboardingPage: Identifiable {
             title: "PicaX",
             subtitle: "把阅读、收藏和发现放在一个更顺手的阅读入口里。",
             features: [
-                OnboardingFeature(icon: "books.vertical", title: "原生界面", message: "专为 iOS 开发，适配 iOS26+ 液态玻璃"),
+                OnboardingFeature(
+                    icon: "books.vertical",
+                    title: "原生界面",
+                    message: {
+                        #if os(macOS)
+                        return "专为 Apple 平台原生开发，支持 macOS 侧边栏、多窗口阅读与液态玻璃"
+                        #else
+                        return "专为 iOS 开发，适配 iOS26+ 液态玻璃"
+                        #endif
+                    }()
+                ),
                 OnboardingFeature(icon: "network", title: "第三方内容", message: "应用仅提供客户端功能，漫画、图片等内容来自所连接的第三方平台")
             ],
             footnote: "接下来需要确认用户协议与免责声明"

@@ -274,6 +274,7 @@ struct ComicSearchPage: View {
                         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { showsVersions = false } } }
                 }
             }
+            .picaxMacSheetFrame(width: 560, height: 540)
         }
         .sheet(isPresented: $showsSavedSearches) {
             SavedSearchesSheet(current: SearchHistoryRecord(
@@ -282,6 +283,7 @@ struct ComicSearchPage: View {
             )) { record in
                 applyHistory(record, resumesFromBreakpoint: false)
             }
+            .picaxMacSheetFrame(width: 500, height: 520)
         }
         .sheet(isPresented: $showsSearchProgress) {
             ComicSearchProgressSheet(model: viewModel, query: query, target: selectedSearchTarget) { platform in
@@ -293,12 +295,14 @@ struct ComicSearchPage: View {
                     }
                 }
             }
+            .picaxMacSheetFrame(width: 500, height: 480)
         }
         .sheet(isPresented: $showsAdvancedOptions) {
             ComicSearchAdvancedOptionsSheet(target: selectedSearchTarget, options: $searchOptions) {
                 guard viewModel.hasSearched else { return }
                 startSearch(force: true)
             }
+            .picaxMacSheetFrame(width: 480, height: 520)
         }
         .confirmationDialog(
             "继续上次搜索？",
