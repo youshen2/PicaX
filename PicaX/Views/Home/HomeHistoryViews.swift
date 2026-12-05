@@ -92,7 +92,7 @@ private struct HistoryCardItem: View {
     }
 }
 
-private struct ReadingHistoryListPage: View {
+struct ReadingHistoryListPage: View {
     @EnvironmentObject private var readingHistory: ReadingHistoryService
     let service: ComicContentService
     @State private var searchText = ""

@@ -1492,6 +1492,14 @@ final class DownloadService: ObservableObject {
         return directoryURL
     }
 
+    func localComicDirectoryURL(for record: DownloadRecord) -> URL? {
+        comicDirectoryURLIfAvailable(for: record.item)
+    }
+
+    func downloadsRootDirectoryURL() -> URL? {
+        try? downloadsRootURL()
+    }
+
     private func comicDirectoryURLIfAvailable(for item: ComicListItem) -> URL? {
         guard let rootURL = Self.downloadsRootURLIfAvailable(fileManager: fileManager) else {
             return nil

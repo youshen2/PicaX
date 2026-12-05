@@ -5,6 +5,8 @@ extension View {
     func picaxAppLockProtection() -> some View {
         #if os(iOS)
         modifier(AppLockProtectionModifier())
+        #elseif os(macOS)
+        modifier(MacOSAppLockProtectionModifier())
         #else
         self
         #endif
@@ -139,6 +141,76 @@ private struct AppLockScreen: View {
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+        .preferredColorScheme(appearanceMode.colorScheme)
+        .privacySensitive()
+    }
+}
+#elseif os(macOS)
+import AppKit
+
+private struct MacOSAppLockProtectionModifier: ViewModifier {
+    @ObservedObject private var lock = AppLockService.shared
+    @AppStorage(AppAppearanceSettingsKey.colorScheme) private var colorScheme = AppAppearanceMode.system.rawValue
+
+    private var appearanceMode: AppAppearanceMode {
+        AppAppearanceMode(rawValue: colorScheme) ?? .system
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if lock.shieldsContent {
+                    MacOSAppLockOverlay(lock: lock, appearanceMode: appearanceMode)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.18), value: lock.shieldsContent)
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+                lock.applicationDidResignActive()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                lock.applicationDidBecomeActive()
+            }
+    }
+}
+
+private struct MacOSAppLockOverlay: View {
+    @ObservedObject var lock: AppLockService
+    let appearanceMode: AppAppearanceMode
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Image(systemName: "lock.fill")
+                .font(.system(size: 40))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+
+            Text("PicaX 已锁定")
+                .font(.title2.bold())
+
+            if !lock.isObscured {
+                if lock.isAuthenticating {
+                    ProgressView("正在验证身份")
+                } else {
+                    Button("使用触控 ID 或密码解锁") {
+                        Task { await lock.unlock() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .keyboardShortcut(.defaultAction)
+                }
+                if let message = lock.errorMessage {
+                    Text(message)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 320)
+                }
+            }
+        }
+        .padding(36)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.ultraThickMaterial)
         .preferredColorScheme(appearanceMode.colorScheme)
         .privacySensitive()
     }

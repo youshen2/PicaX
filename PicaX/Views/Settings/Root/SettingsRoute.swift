@@ -19,6 +19,9 @@ enum SettingsRoute: String, CaseIterable, Hashable, Identifiable {
     #if os(iOS)
     case watchConnectivity
     #endif
+    #if os(macOS)
+    case macOS
+    #endif
     case network
     case about
 
@@ -59,6 +62,10 @@ enum SettingsRoute: String, CaseIterable, Hashable, Identifiable {
         #if os(iOS)
         case .watchConnectivity:
             "Watch 互联"
+        #endif
+        #if os(macOS)
+        case .macOS:
+            "macOS 专属"
         #endif
         case .network:
             "网络与代理"
@@ -102,6 +109,10 @@ enum SettingsRoute: String, CaseIterable, Hashable, Identifiable {
         #if os(iOS)
         case .watchConnectivity:
             "applewatch"
+        #endif
+        #if os(macOS)
+        case .macOS:
+            "macwindow"
         #endif
         case .network:
             "network"
@@ -160,6 +171,10 @@ enum SettingsRoute: String, CaseIterable, Hashable, Identifiable {
         #if os(iOS)
         case .watchConnectivity:
             ["Watch", "Apple Watch", "手表", "同步", "阅读记录", "本地收藏", "稍后再读"]
+        #endif
+        #if os(macOS)
+        case .macOS:
+            ["macOS", "Mac", "桌面", "侧边栏", "独立窗口", "多窗口", "置顶", "快捷键", "菜单栏", "程序坞", "Dock", "角标", "访达", "Finder", "拖放", "滚轮", "缩放", "常亮"]
         #endif
         case .network:
             ["代理", "内置代理", "Proxy", "Clash", "YAML", "订阅", "节点", "SOCKS5", "Shadowsocks", "VMess", "Trojan", "主机", "端口", "连接", "重试"]

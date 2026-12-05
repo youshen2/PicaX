@@ -18,6 +18,11 @@ struct SettingsRootContent: View {
             "网络与应用",
             routes: [.appDisplay, .appBehavior, .watchConnectivity, .network, .about]
         )
+        #elseif os(macOS)
+        settingsSection(
+            "网络与应用",
+            routes: [.macOS, .appDisplay, .appBehavior, .network, .about]
+        )
         #else
         settingsSection(
             "网络与应用",

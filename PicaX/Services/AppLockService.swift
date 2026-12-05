@@ -1,4 +1,4 @@
-#if os(iOS)
+#if os(iOS) || os(macOS)
 import Combine
 import LocalAuthentication
 import SwiftUI
@@ -32,6 +32,9 @@ final class AppLockService: ObservableObject {
         switch phase {
         case .inactive:
             isObscured = true
+            #if os(macOS)
+            if backgroundDate == nil { backgroundDate = Date() }
+            #endif
         case .background:
             isObscured = true
             if backgroundDate == nil { backgroundDate = Date() }
@@ -47,6 +50,16 @@ final class AppLockService: ObservableObject {
         @unknown default: break
         }
     }
+
+    #if os(macOS)
+    func applicationDidResignActive() {
+        scenePhaseChanged(.inactive)
+    }
+
+    func applicationDidBecomeActive() {
+        scenePhaseChanged(.active)
+    }
+    #endif
 
     func unlock() async {
         guard isLocked, phase == .active else { return }

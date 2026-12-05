@@ -42,6 +42,10 @@ enum ImageCacheService {
     nonisolated(unsafe) private static var activeTrimTask: Task<Void, Never>?
     nonisolated(unsafe) private static var scheduledTrimTask: Task<Void, Never>?
     nonisolated private static let requestCoalescer = AsyncRequestCoalescer<Data>()
+    nonisolated static var cacheDirectoryURL: URL {
+        cachedDirectoryURL
+    }
+
     nonisolated private static let cachedDirectoryURL: URL = {
         let baseURL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory

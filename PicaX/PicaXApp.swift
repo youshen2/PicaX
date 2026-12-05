@@ -22,6 +22,10 @@ struct PicaXApp: App {
     @StateObject private var searchHistoryService = SearchHistoryService()
     @StateObject private var followUpdatesService = FollowUpdatesService()
     @StateObject private var webDAVSyncService = WebDAVSyncService()
+    #if os(macOS)
+    @StateObject private var macOSRouter = MacOSAppRouter()
+    @AppStorage(AppAppearanceSettingsKey.colorScheme) private var macOSColorSchemeRaw = AppAppearanceMode.system.rawValue
+    #endif
     @State private var hasCompletedInitialStartupSync = false
     #if os(iOS)
     @StateObject private var phoneWatchAccountSyncService = PhoneWatchAccountSyncService()
@@ -45,10 +49,79 @@ struct PicaXApp: App {
     }
 
     var body: some Scene {
+        #if os(macOS)
+        WindowGroup("PicaX") {
+            rootContent
+        }
+        .defaultSize(width: 1180, height: 780)
+        .commands {
+            MacOSMenuCommands(
+                router: macOSRouter,
+                downloadService: downloadService,
+                appLock: AppLockService.shared
+            )
+        }
+
+        WindowGroup("阅读器", id: MacOSWindowID.reader, for: UUID.self) { $windowID in
+            if let windowID {
+                applySharedEnvironments(to: MacOSReaderWindowView(windowID: windowID))
+                    .picaxAppLockProtection()
+            } else {
+                ContentUnavailableView(
+                    "阅读会话已结束",
+                    systemImage: "book.closed"
+                )
+            }
+        }
+        .defaultSize(width: 1080, height: 820)
+
+        WindowGroup("漫画详情", id: MacOSWindowID.comicDetail, for: UUID.self) { $windowID in
+            if let windowID {
+                applySharedEnvironments(to: MacOSDetailWindowView(windowID: windowID))
+                    .picaxAppLockProtection()
+            } else {
+                ContentUnavailableView(
+                    "详情窗口已过期",
+                    systemImage: "book.closed"
+                )
+            }
+        }
+        .defaultSize(width: 960, height: 740)
+
+        Settings {
+            applySharedEnvironments(to: MacOSSettingsView())
+        }
+        #else
         WindowGroup {
             rootContent
         }
+        #endif
     }
+
+    #if os(macOS)
+    private var macOSAppearanceMode: AppAppearanceMode {
+        AppAppearanceMode(rawValue: macOSColorSchemeRaw) ?? .system
+    }
+
+    @ViewBuilder
+    private func applySharedEnvironments<Content: View>(to view: Content) -> some View {
+        view
+            .environmentObject(appSettings)
+            .environmentObject(releaseNotes)
+            .environmentObject(platformAccountService)
+            .environmentObject(readingHistoryService)
+            .environmentObject(readLaterService)
+            .environmentObject(readingDurationService)
+            .environmentObject(downloadService)
+            .environmentObject(downloadService.taskStore)
+            .environmentObject(blockingKeywordService)
+            .environmentObject(searchHistoryService)
+            .environmentObject(followUpdatesService)
+            .environmentObject(webDAVSyncService)
+            .environmentObject(macOSRouter)
+            .preferredColorScheme(macOSAppearanceMode.colorScheme)
+    }
+    #endif
 
     @ViewBuilder
     private var rootContent: some View {
@@ -144,6 +217,11 @@ struct PicaXApp: App {
             .onChange(of: syncsReadingHistory) { _ in
                 syncAccountsToWatch()
             }
+        #elseif os(macOS)
+        baseContent
+            .environmentObject(macOSRouter)
+            .picaxAppLockProtection()
+            .onAppear { AppLockService.shared.applicationDidBecomeActive() }
         #else
         baseContent
         #endif

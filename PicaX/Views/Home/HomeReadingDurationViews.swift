@@ -138,7 +138,7 @@ private struct ReadingDurationCardItem: View {
     }
 }
 
-private struct ReadingDurationListPage: View {
+struct ReadingDurationListPage: View {
     @EnvironmentObject private var readingDuration: ReadingDurationService
     let service: ComicContentService
 

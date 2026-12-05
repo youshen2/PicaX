@@ -22,7 +22,9 @@ struct MainTabView: View {
 
     @ViewBuilder
     var body: some View {
-        #if os(iOS)
+        #if os(macOS)
+        MacOSRootView()
+        #elseif os(iOS)
         if #available(iOS 18.0, *) {
             searchIntegratedTabView
         } else {

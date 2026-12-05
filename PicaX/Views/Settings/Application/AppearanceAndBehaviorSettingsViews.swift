@@ -48,6 +48,14 @@ struct AppDisplaySettingsView: View {
             } footer: {
                 Text("展开 iPhone Duo 内屏或处于横屏/书本折叠姿态时，自动在漫画详情启用双栏布局、瀑布流避让折痕，并配合系统将导航栏与标签栏移至侧边以释放纵向阅读空间。")
             }
+            #elseif os(macOS)
+            Section {
+                Toggle("宽屏双栏详情布局", isOn: $usesAdaptiveWideLayout)
+            } header: {
+                Text("窗口布局")
+            } footer: {
+                Text("开启后，当窗口宽度足够时，漫画详情页会自动以左右双栏展示基本信息与章节、标签、相关推荐。")
+            }
             #endif
         }
         .picaxInsetGroupedListStyle()
@@ -74,7 +82,11 @@ struct AppBehaviorSettingsView: View {
                     }
                 }
             } footer: {
+                #if os(macOS)
+                Text("下次启动应用时默认打开的侧边栏页面。")
+                #else
                 Text("下次启动应用时默认打开的底部标签页。")
+                #endif
             }
 
             Section {
@@ -99,7 +111,7 @@ struct AppBehaviorSettingsView: View {
 
             Section {
                 Toggle("图片页面标记为敏感内容", isOn: $marksImageContentAsSensitive)
-                #if os(iOS)
+                #if os(iOS) || os(macOS)
                 NavigationLink("应用锁") { AppLockSettingsView() }
                 #endif
             } footer: {
