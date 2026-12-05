@@ -80,6 +80,24 @@ enum ComicPlatform: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
+    nonisolated var supportsCookieLogin: Bool {
+        switch self {
+        case .eHentai, .nhentai, .htManga, .jmComic, .hitomi:
+            true
+        case .picacg, .local:
+            false
+        }
+    }
+
+    nonisolated var supportsOnlineCookieVerification: Bool {
+        switch self {
+        case .eHentai, .nhentai, .htManga, .jmComic:
+            true
+        case .hitomi, .picacg, .local:
+            false
+        }
+    }
+
     var loginWebsite: String? {
         switch self {
         case .picacg, .jmComic, .local:
@@ -286,6 +304,17 @@ nonisolated enum PlatformCredentialSource: String, Codable, Equatable, Sendable 
     case api
     case web
     case manual
+
+    var title: String {
+        switch self {
+        case .api:
+            "账号密码登录"
+        case .web:
+            "网页登录"
+        case .manual:
+            "Cookie 登录"
+        }
+    }
 }
 
 nonisolated struct PlatformAccountProfile: Codable, Equatable, Sendable {

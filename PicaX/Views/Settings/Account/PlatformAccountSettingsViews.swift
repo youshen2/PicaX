@@ -1,4 +1,9 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 struct PlatformAccountsSettingsView: View {
     @EnvironmentObject private var platformAccounts: PlatformAccountService
@@ -36,6 +41,7 @@ struct PlatformLoginView: View {
     @State private var password = ""
     @State private var errorMessage: String?
     @State private var isLoggingIn = false
+    @State private var toastMessage: PicaxToastMessage?
 
     private var supportsPasswordLogin: Bool {
         switch platform {
@@ -73,7 +79,12 @@ struct PlatformLoginView: View {
             if let account = platformAccounts.account(for: platform) {
                 Section("当前状态") {
                     SettingsValueRow(title: "账号", value: account.displayName)
+                    SettingsValueRow(title: "登录方式", value: account.credential.source.title)
                     SettingsValueRow(title: "登录状态", value: account.credential.summaryText)
+                    if !account.credential.cookies.isEmpty {
+                        let uniqueCount = Set(account.credential.cookies.map(\.name)).count
+                        SettingsValueRow(title: "已保存 Cookie", value: "\(uniqueCount) 项")
+                    }
                     SettingsValueRow(
                         title: "登录时间",
                         value: account.loggedInAt.formatted(date: .abbreviated, time: .shortened)
@@ -119,6 +130,26 @@ struct PlatformLoginView: View {
                     }
                 }
 
+                if platform.supportsCookieLogin {
+                    NavigationLink {
+                        PlatformCookieLoginView(platform: platform)
+                    } label: {
+                        Label(
+                            platformAccounts.isLoggedIn(platform) ? "通过 Cookie 更新登录" : "通过 Cookie 登录",
+                            systemImage: "key.horizontal"
+                        )
+                    }
+                }
+
+                if let account = platformAccounts.account(for: platform),
+                   !account.credential.cookies.isEmpty {
+                    Button {
+                        copyCookies(from: account)
+                    } label: {
+                        Label("复制当前 Cookie", systemImage: "doc.on.doc")
+                    }
+                }
+
                 if platformAccounts.isLoggedIn(platform) {
                     Button("退出登录", role: .destructive, action: logout)
                 }
@@ -128,6 +159,7 @@ struct PlatformLoginView: View {
         .background(AppColor.groupedBackground)
         .navigationTitle(platform.title)
         .picaxHidesTabBar()
+        .picaxToast($toastMessage)
         .onAppear(perform: populateUsername)
     }
 
@@ -151,6 +183,19 @@ struct PlatformLoginView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func copyCookies(from account: PlatformAccount) {
+        let header = PlatformCookieLoginParser.formatHeaderString(from: account.credential.cookies)
+        guard !header.isEmpty else { return }
+        #if os(iOS)
+        UIPasteboard.general.string = header
+        #elseif os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(header, forType: .string)
+        #endif
+        AppHaptics.success()
+        toastMessage = PicaxToastMessage("已复制 Cookie", systemImage: "checkmark.circle.fill")
     }
 
     @MainActor

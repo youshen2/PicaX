@@ -34,7 +34,7 @@ struct ComicContentService: Sendable {
         case .nhentai:
             return try await loadNhentaiExplore(entry: entry, page: page)
         case .eHentai:
-            return try await loadEhentaiExplore(entry: entry, page: page)
+            return try await loadEhentaiExplore(entry: entry, page: page, account: account)
         case .htManga:
             return try await loadHtMangaExplore(entry: entry, page: page)
         case .jmComic:
@@ -46,8 +46,8 @@ struct ComicContentService: Sendable {
         }
     }
 
-    func loadEhentaiSubscription(page: Int = 1) async throws -> [ComicListItem] {
-        try await loadEhentaiWatched(page: page)
+    func loadEhentaiSubscription(page: Int = 1, account: PlatformAccount? = nil) async throws -> [ComicListItem] {
+        try await loadEhentaiWatched(page: page, account: account)
     }
 
     func loadFavorites(account: PlatformAccount, folder: PlatformFavoriteFolder? = nil) async throws -> [ComicListItem] {
@@ -237,7 +237,7 @@ struct ComicContentService: Sendable {
         case .nhentai:
             throw ComicContentError.loginRequired("NHentai 账号校验需要 Web 登录后的 access_token，请通过网页登录。")
         case .eHentai:
-            throw ComicContentError.loginRequired("E-Hentai 账号校验需要网页登录 cookie，请通过网页登录。")
+            throw ComicContentError.loginRequired("E-Hentai 账号校验需要网页登录或 Cookie 登录。")
         case .jmComic:
             let cookies = HTTPCookieStorage.makeEphemeral()
             let loginInfo = try await jmLoginInfo(username: trimmedUsername, password: trimmedPassword, cookies: cookies)
@@ -263,6 +263,109 @@ struct ComicContentService: Sendable {
             return account
         case .hitomi, .local:
             throw ComicContentError.unsupported("Hitomi 没有账号密码登录接口。")
+        }
+    }
+
+    func validateCookieLogin(
+        platform: ComicPlatform,
+        entries: [ParsedCookieEntry],
+        userAgent: String? = nil,
+        customUsername: String? = nil,
+        verifiesOnline: Bool = true
+    ) async throws -> PlatformAccount {
+        guard platform.supportsCookieLogin else {
+            throw PlatformCookieLoginError.unsupportedPlatform(platform)
+        }
+
+        let baseURLString: String
+        switch platform {
+        case .jmComic:
+            baseURLString = jmBaseURLs.first ?? PlatformFeatureSettings.frontendBaseURL(for: .jmComic)
+        default:
+            baseURLString = PlatformFeatureSettings.frontendBaseURL(for: platform)
+        }
+
+        var storedCookies = try PlatformCookieLoginParser.buildStoredCookies(
+            from: entries,
+            for: platform,
+            baseURLString: baseURLString
+        )
+
+        if platform == .jmComic {
+            var seenIDs = Set(storedCookies.map(\.id))
+            let hosts = jmBaseURLs.compactMap { URL(string: $0)?.host?.lowercased() }
+            for entry in entries where !entry.name.isEmpty && !entry.value.isEmpty {
+                for host in hosts {
+                    let stored = StoredHTTPCookie(
+                        name: entry.name,
+                        value: entry.value,
+                        domain: host,
+                        path: entry.path ?? "/",
+                        expiresDate: entry.expiresDate,
+                        isSecure: entry.isSecure ?? true
+                    )
+                    if seenIDs.insert(stored.id).inserted {
+                        storedCookies.append(stored)
+                    }
+                }
+            }
+        }
+
+        let account = try PlatformCookieLoginParser.buildAccount(
+            for: platform,
+            cookies: storedCookies,
+            baseURLString: baseURLString,
+            userAgent: userAgent,
+            customUsername: customUsername
+        )
+
+        guard verifiesOnline, platform.supportsOnlineCookieVerification else {
+            return account
+        }
+
+        switch platform {
+        case .eHentai:
+            return try await verifyEhentaiCookieAccount(account)
+        case .nhentai:
+            if account.credential.token?.isEmpty == false {
+                _ = try await loadNhentaiFavorites(account: account, page: 1)
+                return account
+            }
+            guard let url = URL(string: "\(PlatformFeatureSettings.frontendBaseURL(for: .nhentai))/favorites/") else {
+                throw ComicContentError.invalidURL("nhentai favorites verify")
+            }
+            var headers = webHeaders(referer: PlatformFeatureSettings.frontendBaseURL(for: .nhentai), userAgent: account.credential.userAgent)
+            let cookieHeader = nhentaiCookieHeader(account: account)
+            if !cookieHeader.isEmpty {
+                headers["Cookie"] = cookieHeader
+            }
+            let html = try await requestString(url: url, headers: headers)
+            guard !html.localizedCaseInsensitiveContains("name=\"username\""),
+                  !html.localizedCaseInsensitiveContains("/login/") || html.localizedCaseInsensitiveContains("/logout") else {
+                throw PlatformCookieLoginError.invalidCredentials("NHentai Cookie 已失效，请重新获取 access_token 或 sessionid。")
+            }
+            return account
+        case .htManga:
+            let base = htMangaBaseURL
+            let storage = try htMangaCookieStorage(account: account)
+            guard let url = URL(string: "\(base)/users.html") else {
+                throw ComicContentError.invalidURL("htmanga verify")
+            }
+            let html = try await requestString(
+                url: url,
+                headers: webHeaders(referer: base, userAgent: account.credential.userAgent),
+                cookies: storage
+            )
+            guard !html.contains("users-check_login.html"),
+                  !html.contains("login_name") else {
+                throw PlatformCookieLoginError.invalidCredentials("绅士漫画 Cookie 已失效或未登录，请重新获取。")
+            }
+            return account
+        case .jmComic:
+            _ = try await loadJmComicFavoriteFolders(account: account)
+            return account
+        case .hitomi, .picacg, .local:
+            return account
         }
     }
 
@@ -303,7 +406,7 @@ struct ComicContentService: Sendable {
         case .nhentai:
             return try await searchNhentai(query: searchKeywordByTranslatingChineseTerms(tag.query, for: .nhentai), page: page)
         case .eHentai:
-            return try await searchEhentai(query: searchKeywordByTranslatingChineseTerms(tag.query, for: .eHentai), page: page)
+            return try await searchEhentai(query: searchKeywordByTranslatingChineseTerms(tag.query, for: .eHentai), page: page, account: account)
         case .htManga:
             return try await searchHtManga(tag: tag, page: page)
         case .jmComic:
@@ -334,7 +437,7 @@ struct ComicContentService: Sendable {
             return try await searchNhentai(query: resolvedOptions.keyword(translatedKeyword, for: platform), page: page, sort: resolvedOptions.sortValue(for: platform))
         case .eHentai:
             let translatedKeyword = searchKeywordByTranslatingChineseTerms(trimmed, for: platform)
-            return try await searchEhentai(query: resolvedOptions.keyword(translatedKeyword, for: platform), page: page)
+            return try await searchEhentai(query: resolvedOptions.keyword(translatedKeyword, for: platform), page: page, account: account)
         case .htManga:
             let tag = ComicTagReference(title: trimmed, query: trimmed, platform: platform, urlString: nil)
             return try await searchHtManga(tag: tag, page: page)

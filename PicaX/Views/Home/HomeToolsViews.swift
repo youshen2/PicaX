@@ -72,6 +72,7 @@ struct HomeToolsSection: View {
 }
 
 private struct EhentaiSubscriptionPage: View {
+    @EnvironmentObject private var platformAccounts: PlatformAccountService
     let service: ComicContentService
     @StateObject private var viewModel: EhentaiSubscriptionViewModel
 
@@ -95,7 +96,7 @@ private struct EhentaiSubscriptionPage: View {
                         isLoadingMore: viewModel.isLoadingMore,
                         hasMore: viewModel.hasMore,
                         loadMore: {
-                            Task { await viewModel.loadMore() }
+                            Task { await viewModel.loadMore(account: platformAccounts.account(for: .eHentai)) }
                         }
                     )
                 }
@@ -106,7 +107,7 @@ private struct EhentaiSubscriptionPage: View {
                     Text(message)
                 } actions: {
                     Button("重试") {
-                        Task { await viewModel.load(force: true) }
+                        Task { await viewModel.load(account: platformAccounts.account(for: .eHentai), force: true) }
                     }
                     .buttonStyle(.borderedProminent)
                 }
@@ -117,7 +118,7 @@ private struct EhentaiSubscriptionPage: View {
         .toolbar {
             ToolbarItem(placement: .picaxTopBarTrailing) {
                 Button {
-                    Task { await viewModel.load(force: true) }
+                    Task { await viewModel.load(account: platformAccounts.account(for: .eHentai), force: true) }
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
@@ -125,7 +126,7 @@ private struct EhentaiSubscriptionPage: View {
             }
         }
         .task {
-            await viewModel.load()
+            await viewModel.load(account: platformAccounts.account(for: .eHentai))
         }
     }
 }
@@ -144,7 +145,7 @@ private final class EhentaiSubscriptionViewModel: ObservableObject {
         self.service = service
     }
 
-    func load(force: Bool = false) async {
+    func load(account: PlatformAccount?, force: Bool = false) async {
         if case .loaded = state, !force {
             return
         }
@@ -155,7 +156,7 @@ private final class EhentaiSubscriptionViewModel: ObservableObject {
         hasMore = false
         isLoadingMore = false
         do {
-            let comics = try await service.loadEhentaiSubscription(page: 1)
+            let comics = try await service.loadEhentaiSubscription(page: 1, account: account)
             let nextLoadedIDs = try await ComicListBackgroundProcessing.loadedIDs(from: comics, identity: .id)
             currentPage = 1
             loadedIDs = nextLoadedIDs
@@ -168,7 +169,7 @@ private final class EhentaiSubscriptionViewModel: ObservableObject {
         }
     }
 
-    func loadMore() async {
+    func loadMore(account: PlatformAccount?) async {
         guard hasMore, !isLoadingMore, case .loaded(let comics) = state else {
             return
         }
@@ -178,7 +179,7 @@ private final class EhentaiSubscriptionViewModel: ObservableObject {
 
         do {
             let nextPage = currentPage + 1
-            let newComics = try await service.loadEhentaiSubscription(page: nextPage)
+            let newComics = try await service.loadEhentaiSubscription(page: nextPage, account: account)
             let uniqueResult = try await ComicListBackgroundProcessing.uniqueItems(
                 from: newComics,
                 loadedIDs: loadedIDs,

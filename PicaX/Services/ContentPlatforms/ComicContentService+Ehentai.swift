@@ -5,7 +5,7 @@ extension ComicContentService {
         PlatformFeatureSettings.frontendBaseURL(for: .eHentai)
     }
 
-    func loadEhentaiExplore(entry: ComicExploreEntry, page: Int) async throws -> [ComicListItem] {
+    func loadEhentaiExplore(entry: ComicExploreEntry, page: Int, account: PlatformAccount? = nil) async throws -> [ComicListItem] {
         let urlString: String
         let pageIndex = max(0, page - 1)
         switch entry {
@@ -17,29 +17,50 @@ extension ComicContentService {
             throw ComicContentError.unsupported("E-Hentai 当前入口不可用。")
         }
         guard let url = URL(string: urlString) else { throw ComicContentError.invalidURL(urlString) }
-        let html = try await requestString(url: url, headers: webHeaders(referer: ehentaiBaseURL))
+        let html = try await requestString(url: url, headers: ehentaiRequestHeaders(account: account, referer: ehentaiBaseURL))
         return parseEhentaiGalleries(html)
     }
 
-    func searchEhentai(query: String, page: Int) async throws -> [ComicListItem] {
+    func searchEhentai(query: String, page: Int, account: PlatformAccount? = nil) async throws -> [ComicListItem] {
         let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
         let pageIndex = max(0, page - 1)
         let pageQuery = pageIndex == 0 ? "" : "&page=\(pageIndex)"
         guard let url = URL(string: "\(ehentaiBaseURL)/?f_search=\(encoded)\(pageQuery)") else {
             throw ComicContentError.invalidURL("ehentai search \(query)")
         }
-        let html = try await requestString(url: url, headers: webHeaders(referer: ehentaiBaseURL))
+        let html = try await requestString(url: url, headers: ehentaiRequestHeaders(account: account, referer: ehentaiBaseURL))
         return parseEhentaiGalleries(html)
     }
 
-    func loadEhentaiWatched(page: Int) async throws -> [ComicListItem] {
+    func loadEhentaiWatched(page: Int, account: PlatformAccount? = nil) async throws -> [ComicListItem] {
         let pageIndex = max(0, page - 1)
         let urlString = pageIndex == 0 ? "\(ehentaiBaseURL)/watched" : "\(ehentaiBaseURL)/watched?page=\(pageIndex)"
         guard let url = URL(string: urlString) else {
             throw ComicContentError.invalidURL(urlString)
         }
-        let html = try await requestString(url: url, headers: webHeaders(referer: ehentaiBaseURL))
+        let html = try await requestString(url: url, headers: ehentaiRequestHeaders(account: account, referer: ehentaiBaseURL))
         return parseEhentaiGalleries(html)
+    }
+
+    func verifyEhentaiCookieAccount(_ account: PlatformAccount) async throws -> PlatformAccount {
+        let headers = try ehentaiAccountHeaders(account: account, referer: ehentaiBaseURL)
+        guard let url = URL(string: "\(ehentaiBaseURL)/favorites.php") else {
+            throw ComicContentError.invalidURL("ehentai favorites verify")
+        }
+        let html = try await requestString(url: url, headers: headers)
+        let isExHentai = URL(string: ehentaiBaseURL)?.host?.lowercased().contains("exhentai") == true
+        let looksLikeHTML = html.localizedCaseInsensitiveContains("<html") || html.localizedCaseInsensitiveContains("<body")
+        guard looksLikeHTML else {
+            if isExHentai {
+                throw PlatformCookieLoginError.invalidCredentials("ExHentai 验证失败，请确认 Cookie 包含有效的 ipb_member_id、ipb_pass_hash 与 igneous。")
+            }
+            throw PlatformCookieLoginError.invalidCredentials("E-Hentai Cookie 验证失败，请检查后重试。")
+        }
+        guard !html.contains("You are not currently logged in"),
+              !html.contains("This page requires you to log on") else {
+            throw PlatformCookieLoginError.invalidCredentials("E-Hentai Cookie 已失效或无效，请重新获取 ipb_member_id 与 ipb_pass_hash。")
+        }
+        return account
     }
 
     func loadEhentaiFavorites(account: PlatformAccount, folderID: String? = nil, page: Int = 1) async throws -> ComicFavoritePage {
