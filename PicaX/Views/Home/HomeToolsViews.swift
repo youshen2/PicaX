@@ -32,12 +32,12 @@ struct HomeToolsSection: View {
                 ToolRow(title: "EH 订阅", subtitle: "查看 watched 订阅更新", systemImage: "antenna.radiowaves.left.and.right")
             }
 
-            Button {
-                openExternalURL("https://soutubot.moe/")
+            NavigationLink {
+                SoutuBotPage(service: service)
+                    .picaxHidesTabBar()
             } label: {
-                ToolRow(title: "图片搜索 [搜图bot酱]", subtitle: "打开搜图 bot 酱网页", systemImage: "photo")
+                ToolRow(title: "图片搜索 [搜图bot酱]", subtitle: "搜图后可直接打开 NHentai 详情", systemImage: "photo")
             }
-            .buttonStyle(.plain)
 
             Button {
                 openExternalURL("https://saucenao.com/")
@@ -354,6 +354,18 @@ enum HomeToolLinkParser {
             likesCount: nil,
             favoriteDate: nil
         )
+    }
+
+    static func nhentaiGallery(from url: URL) -> ComicListItem? {
+        guard let scheme = url.scheme?.lowercased(), ["https", "http"].contains(scheme),
+              let host = url.host?.lowercased(),
+              matchesHost(host, platform: .nhentai, defaults: ["nhentai.net", "www.nhentai.net", "nhentai.xxx", "www.nhentai.xxx"]) else {
+            return nil
+        }
+        let parts = url.path.split(separator: "/")
+        guard (2...3).contains(parts.count), parts[0] == "g",
+              parts.dropFirst().allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isNumber } }) else { return nil }
+        return nhentaiItem(id: String(parts[1]))
     }
 
     private static func nhentaiItem(id: String) -> ComicListItem {
