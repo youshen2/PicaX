@@ -48,6 +48,7 @@ struct ReaderZoomConfiguration: Equatable {
 
 @MainActor
 private final class ReaderInteractionGestureState {
+    var beganDuringScroll = false
     var delayedTapTask: Task<Void, Never>?
     var tapSuppressionUntil = Date.distantPast
 }
@@ -109,9 +110,12 @@ struct ReaderInteractionGestureModifier: ViewModifier {
         #if os(iOS)
         if #available(iOS 16.0, *) {
             content.simultaneousGesture(singleTapGesture)
+                .background {
+                    ReaderTapGestureInstaller(interaction: interactionState, onTap: nil)
+                }
         } else {
             content.background {
-                ReaderLegacyTapGestureInstaller { location in
+                ReaderTapGestureInstaller(interaction: interactionState) { location in
                     handleSingleTap(at: location)
                 }
             }
@@ -144,6 +148,7 @@ struct ReaderInteractionGestureModifier: ViewModifier {
     }
 
     private func handleSingleTap(at location: CGPoint) {
+        guard !interactionState.beganDuringScroll else { return }
         if doubleTapZoomEnabled {
             scheduleDelayedTap(at: location)
         } else {
@@ -231,27 +236,28 @@ struct ReaderInteractionGestureModifier: ViewModifier {
 }
 
 #if os(iOS)
-private struct ReaderLegacyTapGestureInstaller: UIViewRepresentable {
-    let onTap: (CGPoint) -> Void
+private struct ReaderTapGestureInstaller: UIViewRepresentable {
+    let interaction: ReaderInteractionGestureState
+    let onTap: ((CGPoint) -> Void)?
 
-    func makeUIView(context: Context) -> ReaderLegacyTapGestureAttachmentView {
-        let view = ReaderLegacyTapGestureAttachmentView()
-        view.update(onTap: onTap)
+    func makeUIView(context: Context) -> ReaderTapGestureAttachmentView {
+        let view = ReaderTapGestureAttachmentView()
+        view.update(interaction: interaction, onTap: onTap)
         return view
     }
 
-    func updateUIView(_ uiView: ReaderLegacyTapGestureAttachmentView, context: Context) {
-        uiView.update(onTap: onTap)
-        uiView.attachRecognizerIfNeeded()
+    func updateUIView(_ uiView: ReaderTapGestureAttachmentView, context: Context) {
+        uiView.update(interaction: interaction, onTap: onTap)
     }
 
-    static func dismantleUIView(_ uiView: ReaderLegacyTapGestureAttachmentView, coordinator: ()) {
+    static func dismantleUIView(_ uiView: ReaderTapGestureAttachmentView, coordinator: ()) {
         uiView.detachRecognizer()
     }
 }
 
-private final class ReaderLegacyTapGestureAttachmentView: UIView, UIGestureRecognizerDelegate {
+private final class ReaderTapGestureAttachmentView: UIView, UIGestureRecognizerDelegate {
     private weak var recognitionView: UIView?
+    private weak var interaction: ReaderInteractionGestureState?
     private var onTap: ((CGPoint) -> Void)?
 
     private lazy var tapRecognizer: UITapGestureRecognizer = {
@@ -282,17 +288,22 @@ private final class ReaderLegacyTapGestureAttachmentView: UIView, UIGestureRecog
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        attachRecognizerIfNeeded()
+        if window == nil {
+            detachRecognizer()
+        } else {
+            attachRecognizerIfNeeded()
+        }
     }
 
-    func update(onTap: @escaping (CGPoint) -> Void) {
+    func update(interaction: ReaderInteractionGestureState, onTap: ((CGPoint) -> Void)?) {
+        self.interaction = interaction
         self.onTap = onTap
     }
 
-    func attachRecognizerIfNeeded() {
+    private func attachRecognizerIfNeeded() {
         DispatchQueue.main.async { [weak self] in
             guard let self, window != nil else { return }
-            let targetView = nearestScrollView() ?? superview
+            let targetView = onTap == nil ? window : (nearestScrollView() ?? superview)
             guard recognitionView !== targetView else { return }
             detachRecognizer()
             targetView?.addGestureRecognizer(tapRecognizer)
@@ -310,6 +321,33 @@ private final class ReaderLegacyTapGestureAttachmentView: UIView, UIGestureRecog
         let location = recognizer.location(in: self)
         guard bounds.contains(location) else { return }
         onTap?(location)
+    }
+
+    // UIKit stops deceleration on touch-down, before SwiftUI delivers the tap.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard bounds.contains(touch.location(in: self)) else { return false }
+        let moving = isScrolling(from: touch.view)
+        interaction?.beganDuringScroll = moving
+        if moving {
+            interaction?.delayedTapTask?.cancel()
+            interaction?.delayedTapTask = nil
+        }
+        // On iOS 16+ SpatialTapGesture owns recognition. Only sample the initial touch here.
+        return onTap != nil && !moving
+    }
+
+    private func isScrolling(from view: UIView?) -> Bool {
+        var current = view
+        while let candidate = current {
+            if let scrollView = candidate as? UIScrollView {
+                if scrollView.isDecelerating || scrollView.isDragging || scrollView.isZooming || scrollView.isZoomBouncing {
+                    return true
+                }
+                if #available(iOS 17.4, *), scrollView.isScrollAnimating { return true }
+            }
+            current = candidate.superview
+        }
+        return false
     }
 
     func gestureRecognizer(
