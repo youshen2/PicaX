@@ -142,7 +142,10 @@ struct ComicContentService: Sendable {
     }
 
     func loadPlatformFavoriteFolders(item: ComicListItem, account: PlatformAccount?) async throws -> [PlatformFavoriteFolder] {
-        try await loadPlatformFavoriteFolders(platform: item.platform, account: account)
+        if item.platform == .htManga {
+            return try await loadHtMangaFavoriteFolders(account: account, itemID: item.id)
+        }
+        return try await loadPlatformFavoriteFolders(platform: item.platform, account: account)
     }
 
     func loadPlatformFavoriteFolders(platform: ComicPlatform, account: PlatformAccount?) async throws -> [PlatformFavoriteFolder] {
@@ -218,7 +221,7 @@ struct ComicContentService: Sendable {
             return account
         case .htManga:
             let cookies = HTTPCookieStorage.makeEphemeral()
-            try await htMangaLogin(username: trimmedUsername, password: trimmedPassword, baseURL: htMangaBaseURL, cookies: cookies)
+            try await htMangaLogin(username: trimmedUsername, password: password, baseURL: htMangaBaseURL, cookies: cookies)
             let account = PlatformAccount(
                 platform: platform,
                 username: trimmedUsername,
@@ -347,20 +350,7 @@ struct ComicContentService: Sendable {
             }
             return account
         case .htManga:
-            let base = htMangaBaseURL
-            let storage = try htMangaCookieStorage(account: account)
-            guard let url = URL(string: "\(base)/users.html") else {
-                throw ComicContentError.invalidURL("htmanga verify")
-            }
-            let html = try await requestString(
-                url: url,
-                headers: webHeaders(referer: base, userAgent: account.credential.userAgent),
-                cookies: storage
-            )
-            guard !html.contains("users-check_login.html"),
-                  !html.contains("login_name") else {
-                throw PlatformCookieLoginError.invalidCredentials("绅士漫画 Cookie 已失效或未登录，请重新获取。")
-            }
+            _ = try await htMangaFavoritesHTML(account: account)
             return account
         case .jmComic:
             _ = try await loadJmComicFavoriteFolders(account: account)
@@ -757,11 +747,12 @@ struct ComicContentService: Sendable {
         return await testSourceRoutes(candidates)
     }
 
-    func testEhentaiSites() async -> [SourceRouteSpeedTestResult] {
+    func testEhentaiSites(account: PlatformAccount?) async -> [SourceRouteSpeedTestResult] {
         let candidates = EhentaiSite.allCases.compactMap { site -> SourceRouteSpeedTestCandidate? in
             guard let url = URL(string: site.rawValue) else { return nil }
             var request = speedTestRequest(url: url)
-            webHeaders(referer: site.rawValue).forEach {
+            request.httpShouldHandleCookies = false
+            ehentaiRequestHeaders(account: account, referer: site.rawValue).forEach {
                 request.setValue($0.value, forHTTPHeaderField: $0.key)
             }
             return SourceRouteSpeedTestCandidate(id: site.id, request: request, acceptsClientError: false)
@@ -818,6 +809,9 @@ struct ComicContentService: Sendable {
             guard succeeds else {
                 throw ComicContentError.server("HTTP \(response.statusCode)")
             }
+            if candidate.id == EhentaiSite.exhentai.id, response.mimeType?.hasPrefix("image/") == true {
+                throw ComicContentError.loginRequired("ExHentai 需要有效的登录状态。")
+            }
             let milliseconds = max(Int(Date().timeIntervalSince(startedAt) * 1_000), 1)
             return SourceRouteSpeedTestResult(
                 id: candidate.id,
@@ -834,7 +828,9 @@ struct ComicContentService: Sendable {
             )
         } catch {
             let errorMessage: String
-            if (error as? URLError)?.code == .timedOut {
+            if case ComicContentError.loginRequired = error {
+                errorMessage = "需登录"
+            } else if (error as? URLError)?.code == .timedOut {
                 errorMessage = "超时"
             } else {
                 errorMessage = "失败"

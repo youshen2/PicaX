@@ -30,7 +30,7 @@ struct PlatformWebLoginPage: View {
                 LoginWebView(
                     initialURL: initialURL,
                     websiteDataStore: websiteDataStore,
-                    userAgent: nil,
+                    userAgent: platform == .htManga ? PlatformWebUserAgent.defaultBrowser : nil,
                     onWebViewReady: { webView = $0 },
                     onTitleChanged: { title = $0.isEmpty ? "网页登录" : $0 },
                     onCookiesChanged: { url, cookies, userAgent in
@@ -234,7 +234,9 @@ struct PlatformWebLoginPage: View {
             guard !relevantCookies.isEmpty, !automatic || currentURL?.isLikelyLoginPage != true else {
                 throw PlatformWebLoginError.notReady
             }
-            return cookieBackedAccount(cookies: relevantCookies, currentURL: currentURL, userAgent: accountUserAgent)
+            let account = cookieBackedAccount(cookies: relevantCookies, currentURL: currentURL, userAgent: accountUserAgent)
+            _ = try await service.htMangaFavoritesHTML(account: account)
+            return account
         case .hitomi:
             guard !relevantCookies.isEmpty else {
                 throw PlatformWebLoginError.notReady
@@ -324,6 +326,9 @@ private extension ComicPlatform {
         var hosts = [String]()
         if let host = URL(string: PlatformFeatureSettings.frontendBaseURL(for: self))?.host {
             hosts.append(host.lowercased())
+            if self == .htManga, host.hasPrefix("www.") {
+                hosts.append(String(host.dropFirst(4)).lowercased())
+            }
         }
         switch self {
         case .copyManga, .local:

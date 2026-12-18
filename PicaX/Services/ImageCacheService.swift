@@ -35,6 +35,7 @@ nonisolated private final class SharedByteCountFormatter: @unchecked Sendable {
 }
 
 enum ImageCacheService {
+    @MainActor static weak var platformAccounts: PlatformAccountService?
     nonisolated static let defaultMaxDiskSizeMB = 400
     nonisolated private static let stateLock = NSLock()
     nonisolated private static let diskLock = NSLock()
@@ -210,7 +211,11 @@ enum ImageCacheService {
     private nonisolated static func uncachedData(for url: URL) async throws -> (Data, URLResponse) {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
-        if HtMangaGallery.isImageHost(url) {
+        if let host = EhentaiImageHost(url) {
+            request.httpShouldHandleCookies = false
+            let headers = await host.headers(account: platformAccounts?.account(for: .eHentai))
+            headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
+        } else if HtMangaGallery.isImageHost(url) {
             let base = await PlatformFeatureSettings.frontendBaseURL(for: .htManga)
             request.setValue(base + "/", forHTTPHeaderField: "Referer")
             request.setValue(PlatformWebUserAgent.defaultBrowser, forHTTPHeaderField: "User-Agent")

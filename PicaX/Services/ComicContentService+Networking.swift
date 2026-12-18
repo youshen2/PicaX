@@ -28,6 +28,8 @@ extension ComicContentService {
         request.httpBody = body
         headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
         if let cookies {
+            request.httpShouldHandleCookies = false
+            request.cachePolicy = .reloadIgnoringLocalCacheData
             let cookieHeader = HTTPCookie.requestHeaderFields(with: cookies.cookies(for: url) ?? [])
             cookieHeader.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
         }

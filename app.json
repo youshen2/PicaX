@@ -1,0 +1,30 @@
+{
+  "name": "PicaX",
+  "identifier": "moye.PicaX.source",
+  "subtitle": "适用于 iOS 的 PicaX 正式版",
+  "description": "提供 GitHub Releases 中最新的 PicaX iOS 独立安装包。",
+  "website": "https://github.com/youshen2/PicaX",
+  "iconURL": "https://raw.githubusercontent.com/youshen2/PicaX/main/PicaX/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png",
+  "apps": [
+    {
+      "name": "PicaX",
+      "bundleIdentifier": "moye.PicaX",
+      "developerName": "youshen2",
+      "subtitle": "多漫画源阅读器",
+      "localizedDescription": "支持多来源搜索、云端收藏、离线阅读、本地导入与阅读进度同步。",
+      "iconURL": "https://raw.githubusercontent.com/youshen2/PicaX/main/PicaX/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png",
+      "versions": [
+        {
+          "version": "1.4.0",
+          "buildNumber": "2612121",
+          "date": "2026-12-12T08:59:55Z",
+          "localizedDescription": "- 增加了对拷贝漫画的支持，Apple Watch 上也能搜索和阅读\n- 修复了 iPhone Duo 未能在编译后适配的问题\n- 修复了 JMComic 频繁要求重新登录的问题\n- 修复了绅士漫画部分图片无法加载的问题\n- 优化了 JMComic 的默认访问线路",
+          "downloadURL": "https://github.com/youshen2/PicaX/releases/download/v1.4.0/PicaX-unsigned.ipa",
+          "size": 16712824,
+          "minOSVersion": "15.2",
+          "sha256": "0cd81f29df78b9f55c17400ef76786dd829fc6eabcfe567700413bfbab094176"
+        }
+      ]
+    }
+  ]
+}

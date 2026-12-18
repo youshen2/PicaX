@@ -273,6 +273,42 @@ jobs:
             release-assets/PicaX-WatchApp-unsigned.zip
             release-assets/PicaX.dmg
 
+  update_app_source:
+    name: Update LiveContainer source
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: livecontainer-source
+
+    steps:
+      - name: Checkout default branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Update app.json from the latest published IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/releases/latest" > "${RUNNER_TEMP}/release.json"
+          if [[ "$(jq -r .tag_name "${RUNNER_TEMP}/release.json")" != "${GITHUB_REF_NAME}" ]]; then
+            echo "Skipping a release that is no longer the latest."
+            exit 0
+          fi
+          gh release download "${GITHUB_REF_NAME}" --pattern PicaX-unsigned.ipa --dir "${RUNNER_TEMP}"
+          python3 .github/scripts/update_app_source.py "${RUNNER_TEMP}/release.json" "${RUNNER_TEMP}/PicaX-unsigned.ipa"
+          if git diff --quiet -- app.json; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- app.json
+          git commit -m "Update LiveContainer source for ${GITHUB_REF_NAME}"
+          git push origin "HEAD:${DEFAULT_BRANCH}"
+
   telegram:
     name: Send artifacts to Telegram channel
     needs:

@@ -85,7 +85,7 @@ struct HomeComicSourceFeaturePage: View {
             case .nhentai:
                 NhentaiSourceFeatureSection(showMessage: showMessage)
             case .eHentai:
-                EhentaiSourceFeatureSection(service: service, showMessage: showMessage)
+                EhentaiSourceFeatureSection(service: service, account: account, showMessage: showMessage)
             case .hitomi:
                 HitomiSourceFeatureSection(showMessage: showMessage)
             case .copyManga:
@@ -741,6 +741,7 @@ private struct NhentaiSourceFeatureSection: View {
 
 private struct EhentaiSourceFeatureSection: View {
     let service: ComicContentService
+    let account: PlatformAccount?
     let showMessage: (String, String) -> Void
 
     @AppStorage(PlatformFeatureSettingsKey.frontendBaseURL(.eHentai)) private var frontendURL = PlatformFeatureSettings.defaultFrontendBaseURL(for: .eHentai)
@@ -810,7 +811,7 @@ private struct EhentaiSourceFeatureSection: View {
         guard !isTestingSites else { return }
         isTestingSites = true
         defer { isTestingSites = false }
-        siteSpeedResults = await service.testEhentaiSites()
+        siteSpeedResults = await service.testEhentaiSites(account: account)
     }
 }
 

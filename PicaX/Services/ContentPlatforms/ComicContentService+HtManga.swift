@@ -35,35 +35,43 @@ extension ComicContentService {
         return items
     }
 
+    func htMangaFavoritesHTML(account: PlatformAccount, folderID: String? = nil, page: Int = 1) async throws -> String {
+        let pagePart = page == 1 && folderID == nil ? "" : "-page-\(page)"
+        let folderPart = folderID.map { "-c-\($0.urlEncoded)" } ?? ""
+        return try await htMangaAccountPage("/users-users_fav\(pagePart)\(folderPart).html", account: account)
+    }
+
     func loadHtMangaFavorites(account: PlatformAccount, folderID: String? = nil, page: Int = 1) async throws -> ComicFavoritePage {
-        let base = htMangaBaseURL
-        let cookies = try htMangaCookieStorage(account: account)
-        let folderID = folderID?.nilIfEmpty ?? "0"
         let page = max(page, 1)
-        guard let url = URL(string: "\(base)/users-users_fav-page-\(page)-c-\(folderID.urlEncoded).html") else {
-            throw ComicContentError.invalidURL("htmanga favorites")
-        }
-        let html = try await requestString(url: url, headers: webHeaders(referer: base, userAgent: account.credential.userAgent), cookies: cookies)
-        let items = parseHtMangaList(html, baseURL: base, favoriteDate: Date())
+        let folder = folderID == "all" ? nil : folderID?.nilIfEmpty
+        let html = try await htMangaFavoritesHTML(account: account, folderID: folder, page: page)
+        let items = parseHtMangaList(html, baseURL: htMangaBaseURL, favoriteDate: Date())
         return ComicFavoritePage(items: items, page: page, hasMore: !items.isEmpty)
     }
 
-    func loadHtMangaFavoriteFolders(account: PlatformAccount?) async throws -> [PlatformFavoriteFolder] {
+    func loadHtMangaFavoriteFolders(account: PlatformAccount?, itemID: String? = nil) async throws -> [PlatformFavoriteFolder] {
         guard let account else {
             throw ComicContentError.loginRequired("绅士漫画收藏需要先登录平台账号。")
         }
-        let base = htMangaBaseURL
-        let cookies = try htMangaCookieStorage(account: account)
-        guard let url = URL(string: "\(base)/users-addfav-id-210814.html") else {
-            throw ComicContentError.invalidURL("htmanga folders")
+        if let itemID {
+            let html = try await htMangaAccountPage("/users-addfav-id-\(itemID).html", account: account)
+            let folders = parseHtMangaFolders(html)
+            return folders.isEmpty ? [PlatformFavoriteFolder(id: "0", title: "云端收藏夹", subtitle: "绅士漫画默认收藏", platform: .htManga)] : folders
         }
-        let html = try await requestString(url: url, headers: webHeaders(referer: base, userAgent: account.credential.userAgent), cookies: cookies)
-        let folders = html.regexMatches(#"<option[^>]+value="([^"]+)"[^>]*>.*?</option>"#, options: [.dotMatchesLineSeparators]).compactMap { row -> PlatformFavoriteFolder? in
-            guard let id = row.firstRegexCapture(#"value="([^"]+)""#), !id.isEmpty else { return nil }
-            let title = row.strippingHTML
-            return PlatformFavoriteFolder(id: id, title: title.isEmpty ? "云端收藏夹" : title, subtitle: "绅士漫画收藏夹", platform: .htManga)
+        let html = try await htMangaFavoritesHTML(account: account)
+        let all = PlatformFavoriteFolder(id: "all", title: "全部", subtitle: "绅士漫画云端收藏", platform: .htManga)
+        return [all] + parseHtMangaFolders(html)
+    }
+
+    func parseHtMangaFolders(_ html: String) -> [PlatformFavoriteFolder] {
+        var seen = Set<String>()
+        let rows = html.regexMatches(#"<option\b[^>]*>.*?</option>|<a\b[^>]*href=["'][^"']*users-users_fav-(?:page-1-)?c-\d+\.html["'][^>]*>.*?</a>"#, options: [.dotMatchesLineSeparators])
+        return rows.compactMap { row in
+            let value = row.firstRegexCapture(#"users-users_fav-(?:page-1-)?c-(\d+)"#) ??
+                row.firstRegexCapture(#"\bvalue\s*=\s*["']?(\d+)\b"#)
+            guard let id = value, seen.insert(id).inserted else { return nil }
+            return PlatformFavoriteFolder(id: id, title: row.htmlDecoded.nilIfEmpty ?? "云端收藏夹", subtitle: "绅士漫画收藏夹", platform: .htManga)
         }
-        return folders.isEmpty ? [PlatformFavoriteFolder(id: "0", title: "云端收藏夹", subtitle: "绅士漫画默认收藏", platform: .htManga)] : folders
     }
 
     func addHtMangaFavorite(item: ComicListItem, folderID: String, account: PlatformAccount?) async throws {
@@ -86,50 +94,20 @@ extension ComicContentService {
         )
     }
 
-    func htMangaLogin(account: PlatformAccount, baseURL: String, cookies: HTTPCookieStorage) async throws {
-        let storedCookies = try htMangaCookieStorage(account: account)
-        for cookie in storedCookies.cookies ?? [] {
-            cookies.setCookie(cookie)
-        }
-    }
-
-    func htMangaLogin(username: String, password: String, baseURL: String, cookies: HTTPCookieStorage) async throws {
-        guard let url = URL(string: "\(baseURL)/users-check_login.html") else {
-            throw ComicContentError.invalidURL("htmanga login")
-        }
-        let bodyString = "login_name=\(username.urlEncoded)&login_pass=\(password.urlEncoded)"
-        let data = try await requestData(
-            url: url,
-            method: "POST",
-            headers: webHeaders(referer: baseURL).merging(["Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"]) { _, new in new },
-            body: Data(bodyString.utf8),
-            cookies: cookies
-        )
-        guard let text = String(data: data, encoding: .utf8), text.contains("登錄成功") || text.contains("登录成功") else {
-            throw ComicContentError.loginRequired("绅士漫画登录失败。")
-        }
-    }
-
-    func htMangaCookieStorage(account: PlatformAccount) throws -> HTTPCookieStorage {
-        guard !account.credential.cookies.isEmpty else {
-            throw ComicContentError.loginRequired("绅士漫画登录状态无效，请重新登录。")
-        }
-        return account.credential.cookieStorage()
-    }
-
     func parseHtMangaList(_ html: String, baseURL: String, favoriteDate: Date? = nil) -> [ComicListItem] {
-        let rows = html.regexMatches(#"<li\b[^>]*>.*?</li>"#, options: [.dotMatchesLineSeparators]) +
-            html.regexMatches(#"<div\b[^>]*class="[^"]*\basTB\b[^"]*"[^>]*>.*?(?=<div\b[^>]*class="[^"]*\basTB\b[^"]*"|\z)"#, options: [.dotMatchesLineSeparators])
+        let favoriteRows = html.regexMatches(#"<div\b[^>]*class=["'][^"']*\basTB\b[^"']*["'][^>]*>.*?(?=<div\b[^>]*class=["'][^"']*\basTB\b|\z)"#, options: [.dotMatchesLineSeparators])
+        let rows = favoriteDate != nil && !favoriteRows.isEmpty ? favoriteRows :
+            html.regexMatches(#"<li\b[^>]*>.*?</li>"#, options: [.dotMatchesLineSeparators]) + favoriteRows
+        var seen = Set<String>()
         return rows.compactMap { row in
-            guard let link = row.firstRegexCapture(#"href="([^"]*aid-[0-9]+[^"]*)""#),
-                  let id = link.firstRegexCapture(#"aid-([0-9]+)"#) else {
-                return nil
-            }
-            let title = row.firstRegexCapture(#"title="([^"]+)""#)?.htmlDecoded ??
-                row.firstRegexCapture(#"<p\b[^>]*class="[^"]*\bl_title\b[^"]*"[^>]*>\s*<a[^>]*>(.*?)</a>"#)?.htmlDecoded ??
-                row.firstRegexCapture(#"<div\b[^>]*class="[^"]*\btitle\b[^"]*"[^>]*>\s*<a[^>]*>(.*?)</a>"#)?.htmlDecoded ??
+            guard let id = row.firstRegexCapture(#"href\s*=\s*["'][^"']*aid-([0-9]+)"#),
+                  seen.insert(id).inserted else { return nil }
+            let title = row.firstRegexCapture(#"<p\b[^>]*class=["'][^"']*\bl_title\b[^>]*>\s*<a[^>]*>(.*?)</a>"#)?.htmlDecoded.nilIfEmpty ??
+                row.firstRegexCapture(#"\btitle=["']([^"']+)["']"#)?.htmlDecoded ??
+                row.firstRegexCapture(#"<div\b[^>]*class=["'][^"']*\btitle\b[^>]*>\s*<a[^>]*>(.*?)</a>"#)?.htmlDecoded ??
                 id
-            let image = row.firstRegexCapture(#"<img[^>]+src="([^"]+)""#) ?? ""
+            let image = row.firstRegexCapture(#"<img[^>]+\bdata-src=["']([^"']+)["']"#) ??
+                row.firstRegexCapture(#"<img[^>]+\bsrc=["']([^"']+)["']"#) ?? ""
             let pages = row.firstRegexCapture(#"(?:頁數|页数|页)\s*[：:]?\s*([0-9]+)"#).flatMap(Int.init) ??
                 row.firstRegexCapture(#"([0-9]+)\s*(?:張|张)(?:圖片|图片|照片)?"#).flatMap(Int.init)
             return ComicListItem(
@@ -137,7 +115,7 @@ extension ComicContentService {
                 platform: .htManga,
                 title: title,
                 subtitle: id,
-                coverURLString: absoluteURL(image, baseURL: baseURL),
+                coverURLString: absoluteURL(image.htmlDecoded, baseURL: baseURL),
                 tags: [],
                 pageCount: pages,
                 likesCount: nil,
@@ -145,7 +123,6 @@ extension ComicContentService {
             )
         }
     }
-
 
     func loadHtMangaDetail(item: ComicListItem) async throws -> ComicDetailInfo {
         let base = htMangaBaseURL

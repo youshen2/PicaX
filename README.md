@@ -15,6 +15,8 @@ PicaX 是一个使用 SwiftUI 构建的多漫画源阅读客户端，面向 iOS�
 <img src="https://user-images.githubusercontent.com/69304392/148696068-0cfea65d-b18f-4685-82b5-329a330b1c0d.png"
 alt="Get it on GitHub" align="center" height="80" /></a>
 
+使用 LiveContainer 时，在「源」中添加 [PicaX 应用源](https://raw.githubusercontent.com/youshen2/PicaX/main/app.json) 即可安装和更新 iOS 独立版。每次发布正式版后，GitHub Actions 会自动更新该源。
+
 ## 系统兼容性
 
 | 平台 / 系统 | 支持情况 |

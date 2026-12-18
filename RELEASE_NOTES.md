@@ -1,3 +1,3 @@
-- 增加了「搜图bot酱」的搜图结果的应用内跳转
-- 增加了本地的阅读器的 Waifu2x 画质增强能力
-- 修复了滚动时单击屏幕停止滚动后会触发UI切换的问题
+- 新增了 [PicaX 应用源](https://raw.githubusercontent.com/youshen2/PicaX/main/app.json)，可在 LiveContainer 中直接安装和更新 iOS 独立版
+- 修复了绅士漫画账号密码登录失败、网页登录后云端收藏显示为空的问题，并在云端收藏中增加了「全部」入口
+- 修复了登录 ExHentai 后站点测速仍显示失败、封面缩略图无法加载的问题

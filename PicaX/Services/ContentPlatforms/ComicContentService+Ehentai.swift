@@ -143,8 +143,9 @@ extension ComicContentService {
         let title = block.firstRegexCapture(#"class="[^"]*\bglink\b[^"]*"[^>]*>(.*?)</"#)?.htmlDecoded ??
             block.firstRegexCapture(#"title="([^"]+)""#)?.htmlDecoded ??
             link
-        let cover = block.firstRegexCapture(#"data-src="([^"]+)""#) ??
-            block.firstRegexCapture(#"src="([^"]+)""#) ??
+        let cover = block.firstRegexCapture(#"\bdata-src=["']([^"']+)["']"#) ??
+            block.firstRegexCapture(#"<img\b[^>]*\bsrc=["']([^"']+)["']"#) ??
+            block.firstRegexCapture(#"background(?:-image)?\s*:\s*url\(\s*["']?([^)"'\s]+)"#) ??
             ""
         let uploader = block.firstRegexCapture(#"class="[^"]*\bglname\b[^"]*"[^>]*>.*?</[^>]+>"#)?.strippingHTML ?? ""
         let tags = ehentaiGalleryTags(from: block)
@@ -153,7 +154,7 @@ extension ComicContentService {
             platform: .eHentai,
             title: title,
             subtitle: uploader,
-            coverURLString: cover,
+            coverURLString: absoluteURL(cover.htmlDecoded, baseURL: ehentaiBaseURL),
             tags: tags.map(\.query),
             pageCount: nil,
             likesCount: nil,
@@ -228,26 +229,23 @@ extension ComicContentService {
         guard names.contains("ipb_member_id"), names.contains("ipb_pass_hash") else {
             throw ComicContentError.loginRequired("E-Hentai 登录状态无效，请重新登录。")
         }
-        let cookieHeader = ehentaiCookieHeader(cookies: account.credential.cookies)
-        guard !cookieHeader.isEmpty else {
-            throw ComicContentError.loginRequired("E-Hentai 登录状态无效，请重新登录。")
-        }
-        return webHeaders(referer: referer, userAgent: account.credential.userAgent)
-            .merging(["Cookie": cookieHeader]) { _, new in new }
+        return ehentaiRequestHeaders(account: account, referer: referer)
     }
 
-    func ehentaiCookieHeader(cookies: [StoredHTTPCookie]) -> String {
+    private func ehentaiCookieHeader(cookies: [StoredHTTPCookie], referer: String) -> String {
+        let host = URL(string: referer)?.host?.lowercased() ?? ""
+        let now = Date()
         var values = [String: StoredHTTPCookie]()
         for cookie in cookies where !cookie.name.isEmpty && !cookie.value.isEmpty {
-            if let current = values[cookie.name] {
-                let currentDomain = current.domain
-                if !cookie.domain.hasPrefix(".") && currentDomain.hasPrefix(".") {
-                    values[cookie.name] = cookie
-                } else if cookie.domain.count > currentDomain.count {
-                    values[cookie.name] = cookie
-                }
-            } else {
+            if let expiry = cookie.expiresDate, expiry <= now { continue }
+            let domain = cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+            if domain == host {
+                if cookie.name == "igneous" && host != "exhentai.org" { continue }
                 values[cookie.name] = cookie
+            } else if (host == "exhentai.org" || host == "e-hentai.org"),
+                      cookie.name == "ipb_member_id" || cookie.name == "ipb_pass_hash" {
+                // 网页登录时，论坛可能只在 e-hentai.org 下写入这两个共享登录字段。
+                if values[cookie.name] == nil { values[cookie.name] = cookie }
             }
         }
         values["nw"] = StoredHTTPCookie(name: "nw", value: UserDefaults.standard.bool(forKey: PlatformFeatureSettingsKey.ehentaiIgnoresContentWarning) ? "1" : "0", domain: ".e-hentai.org")
@@ -282,7 +280,8 @@ extension ComicContentService {
         let prefersJapaneseTitle = UserDefaults.standard.bool(forKey: PlatformFeatureSettingsKey.ehentaiPrefersJapaneseTitle)
         let displayTitle = prefersJapaneseTitle ? (subtitle?.nilIfEmpty ?? title) : title
         let displayDescription = prefersJapaneseTitle ? title : (subtitle ?? "")
-        let cover = html.firstRegexCapture(#"<div id="gd1"[^>]*>.*?url\((https?://[^)]+)\)"#) ?? item.coverURLString
+        let cover = html.firstRegexCapture(#"<div id="gd1"[^>]*>.*?url\(\s*["']?([^)"'\s]+)"#)
+            .map { absoluteURL($0.htmlDecoded, baseURL: ehentaiBaseURL) } ?? item.coverURLString
         let uploader = html.firstRegexCapture(#"<div id="gdn"[^>]*>.*?<a[^>]*>(.*?)</a>"#)?.htmlDecoded ?? item.subtitle
         let pages = html.firstRegexCapture(#"<td class="gdt2">([0-9,]+)\s+pages</td>"#)
             .map { $0.replacingOccurrences(of: ",", with: "") }
@@ -452,10 +451,7 @@ extension ComicContentService {
     func ehentaiRequestHeaders(account: PlatformAccount?, referer: String) -> [String: String] {
         var headers = webHeaders(referer: referer, userAgent: account?.credential.userAgent)
         if let account {
-            let cookieHeader = ehentaiCookieHeader(cookies: account.credential.cookies)
-            if !cookieHeader.isEmpty {
-                headers["Cookie"] = cookieHeader
-            }
+            headers["Cookie"] = ehentaiCookieHeader(cookies: account.credential.cookies, referer: referer)
         }
         return headers
     }
