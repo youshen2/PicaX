@@ -15,14 +15,14 @@
       "iconURL": "https://raw.githubusercontent.com/youshen2/PicaX/main/PicaX/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png",
       "versions": [
         {
-          "version": "1.4.0",
-          "buildNumber": "2612121",
-          "date": "2026-12-12T08:59:55Z",
-          "localizedDescription": "- 增加了对拷贝漫画的支持，Apple Watch 上也能搜索和阅读\n- 修复了 iPhone Duo 未能在编译后适配的问题\n- 修复了 JMComic 频繁要求重新登录的问题\n- 修复了绅士漫画部分图片无法加载的问题\n- 优化了 JMComic 的默认访问线路",
-          "downloadURL": "https://github.com/youshen2/PicaX/releases/download/v1.4.0/PicaX-unsigned.ipa",
-          "size": 16712824,
+          "version": "1.4.2",
+          "buildNumber": "2612192",
+          "date": "2026-12-18T18:33:09Z",
+          "localizedDescription": "- 新增了 [PicaX 应用源](https://raw.githubusercontent.com/youshen2/PicaX/main/app.json)，可在 LiveContainer 中直接安装和更新 iOS 独立版\n- 阅读器工具栏新增实时画质增强开关，可一键开启或关闭 Waifu2x\n- Waifu2x 新增漫画纯放大、漫画强力降噪和照片轻度降噪模型，可在阅读设置和阅读器快捷设置中切换\n- 支持为已下载和本地导入的漫画批量增强画质，也可在下载时自动增强。保留原图，随时可移除增强副本\n- 修复了新版 iOS 中搜索标签与其他标签合并显示的问题\n- 修复了阅读器底部翻页面板与进度、电量胶囊重叠的问题\n- 修复了绅士漫画账号密码登录失败、网页登录后云端收藏显示为空的问题，并在云端收藏中增加了「全部」入口\n- 修复了登录 ExHentai 后站点测速仍显示失败、封面缩略图无法加载的问题",
+          "downloadURL": "https://github.com/youshen2/PicaX/releases/download/v1.4.2/PicaX-unsigned.ipa",
+          "size": 25113002,
           "minOSVersion": "15.2",
-          "sha256": "0cd81f29df78b9f55c17400ef76786dd829fc6eabcfe567700413bfbab094176"
+          "sha256": "b9095e10d078d7af238bd507f115e360363a78b3a63b84298148415cddb8e4f9"
         }
       ]
     }
