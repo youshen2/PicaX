@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ReaderControlsToolbar: ViewModifier {
+    @AppStorage(ReaderSettingsKey.waifu2xEnabled) private var waifu2xEnabled = false
+
     let isVisible: Bool
     let isAutoPaging: Bool
     let showsReadingList: Bool
@@ -53,6 +55,12 @@ struct ReaderControlsToolbar: ViewModifier {
                     )
                 }
                 .help(isAutoPaging ? "停止自动翻页 (Space)" : "开始自动翻页 (Space)")
+
+                Toggle(isOn: $waifu2xEnabled) {
+                    Label("画质增强", systemImage: waifu2xEnabled ? "wand.and.stars.inverse" : "wand.and.stars")
+                }
+                .toggleStyle(.button)
+                .help(waifu2xEnabled ? "关闭实时画质增强" : "开启实时画质增强")
 
                 Button(action: onShowChapters) {
                     Label("章节", systemImage: "list.bullet")

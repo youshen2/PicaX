@@ -1,4 +1,5 @@
 - 新增了 [PicaX 应用源](https://raw.githubusercontent.com/youshen2/PicaX/main/app.json)，可在 LiveContainer 中直接安装和更新 iOS 独立版
+- 阅读器工具栏新增实时画质增强开关，可一键开启或关闭 Waifu2x
 - Waifu2x 新增漫画纯放大、漫画强力降噪和照片轻度降噪模型，可在阅读设置和阅读器快捷设置中切换
 - 支持为已下载和本地导入的漫画批量增强画质，也可在下载时自动增强。保留原图，随时可移除增强副本
 - 修复了新版 iOS 中搜索标签与其他标签合并显示的问题
