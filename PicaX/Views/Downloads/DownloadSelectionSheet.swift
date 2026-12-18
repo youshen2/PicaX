@@ -10,6 +10,7 @@ struct DownloadSelectionSheet: View {
     @State private var selectedIndexes: Set<Int> = []
     @State private var message: String?
     @State private var downloadsComments = false
+    @State private var enhancementModel = ""
     @State private var didApplyDefaultOptions = false
 
     var body: some View {
@@ -24,6 +25,8 @@ struct DownloadSelectionSheet: View {
                         .listRowBackground(Color.clear)
                 } else {
                     Section {
+                        downloadEnhancementPicker(selection: $enhancementModel)
+                            .disabled(currentTask != nil)
                         Toggle("一并下载评论区", isOn: $downloadsComments)
                             .disabled(!detail.item.supportsComments || currentTask != nil)
                     } footer: {
@@ -136,6 +139,8 @@ struct DownloadSelectionSheet: View {
             .onAppear {
                 if !didApplyDefaultOptions {
                     downloadsComments = downloadsCommentsByDefault && detail.item.supportsComments
+                    let model = currentTask == nil ? downloadService.defaultEnhancementModel : currentTask?.enhancementModel
+                    enhancementModel = model?.rawValue ?? ""
                     didApplyDefaultOptions = true
                 }
 
@@ -175,7 +180,8 @@ struct DownloadSelectionSheet: View {
         let result = downloadService.enqueue(
             detail: detail,
             chapterIndexes: indexes,
-            downloadsComments: downloadsComments
+            downloadsComments: downloadsComments,
+            enhancementModel: ImageEnhancementModel(rawValue: enhancementModel)
         )
         switch result {
         case .queued:

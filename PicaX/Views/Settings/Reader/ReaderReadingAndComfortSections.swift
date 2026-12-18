@@ -9,6 +9,7 @@ struct ReaderReadingAndComfortSections: View {
     @AppStorage(ReaderSettingsKey.wholeBookContinuesReadingList) private var wholeBookContinuesReadingList = false
     @AppStorage(ReaderSettingsKey.backgroundTheme) private var backgroundThemeRaw = ReaderBackgroundTheme.black.rawValue
     @AppStorage(ReaderSettingsKey.waifu2xEnabled) private var waifu2xEnabled = false
+    @AppStorage(ReaderSettingsKey.enhancementModel) private var enhancementModel = ImageEnhancementModel.standard
     @AppStorage(ReaderSettingsKey.reducesImageBrightnessInDarkMode) private var reducesImageBrightnessInDarkMode = false
     @AppStorage(ReaderSettingsKey.darkModeImageDimmingStrength) private var darkModeImageDimmingStrength = 0.22
     @AppStorage(ReaderSettingsKey.showsReadingListBookToast) private var showsReadingListBookToast = true
@@ -74,8 +75,15 @@ struct ReaderReadingAndComfortSections: View {
 
         Section {
             Toggle("画质增强（Waifu2x）", isOn: $waifu2xEnabled)
+            if waifu2xEnabled {
+                Picker("增强模型", selection: $enhancementModel) {
+                    ForEach(ImageEnhancementModel.allCases, id: \.self) { model in
+                        Text(model.title).tag(model)
+                    }
+                }
+            }
         } footer: {
-            Text("在设备上降噪并放大至 2 倍，适合低分辨率漫画。处理时会增加耗电，超大图片保留原图。")
+            Text("阅读时在设备上放大至 2 倍，处理时会增加耗电。已有增强副本的页面直接使用副本，超大图片保留原图。")
         }
 
         Section {

@@ -6,6 +6,7 @@ struct ReaderQuickSettingsSheet: View {
     @AppStorage(ReaderSettingsKey.readingMode) private var readingModeRawValue = ReaderReadingMode.topToBottomContinuous.rawValue
     @AppStorage(ReaderSettingsKey.backgroundTheme) private var backgroundThemeRawValue = ReaderBackgroundTheme.black.rawValue
     @AppStorage(ReaderSettingsKey.waifu2xEnabled) private var waifu2xEnabled = false
+    @AppStorage(ReaderSettingsKey.enhancementModel) private var enhancementModel = ImageEnhancementModel.standard
     @AppStorage(ReaderSettingsKey.reducesImageBrightnessInDarkMode) private var reducesImageBrightnessInDarkMode = false
     @AppStorage(ReaderSettingsKey.darkModeImageDimmingStrength) private var darkModeImageDimmingStrength = 0.20
     @AppStorage(ReaderSettingsKey.keepsScreenAwake) private var keepsScreenAwake = false
@@ -79,6 +80,13 @@ struct ReaderQuickSettingsSheet: View {
 
                 Section {
                     Toggle("画质增强（Waifu2x）", isOn: $waifu2xEnabled)
+                    if waifu2xEnabled {
+                        Picker("增强模型", selection: $enhancementModel) {
+                            ForEach(ImageEnhancementModel.allCases, id: \.self) { model in
+                                Text(model.title).tag(model)
+                            }
+                        }
+                    }
                     Toggle("深色模式降低图片亮度", isOn: $reducesImageBrightnessInDarkMode)
 
                     if reducesImageBrightnessInDarkMode {

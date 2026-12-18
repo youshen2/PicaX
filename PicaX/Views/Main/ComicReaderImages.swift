@@ -231,10 +231,12 @@ struct ReaderZoomableImage: View {
     let layoutAspectRatio: Double?
     let dimsImage: Bool
     @AppStorage(ReaderSettingsKey.waifu2xEnabled) private var waifu2xEnabled = false
+    @AppStorage(ReaderSettingsKey.enhancementModel) private var enhancementModel = ImageEnhancementModel.standard
     @State private var enhanced: (key: String, image: PicaXPlatformImage)?
 
     var body: some View {
-        let key = waifu2xEnabled ? "waifu2x#\(imageID)#\(image.size.width)x\(image.size.height)" : nil
+        let key = waifu2xEnabled && !EnhancedPageStore.isEnhanced(imageID)
+            ? "\(enhancementModel.rawValue)#\(imageID)#\(image.size.width)x\(image.size.height)" : nil
         let displayedImage = enhanced?.key == key ? (enhanced?.image ?? image) : image
         Group {
             if displayWidth != nil {
@@ -266,7 +268,7 @@ struct ReaderZoomableImage: View {
             // Keep the decoded page visible and skip pages that scroll straight past.
             try? await Task.sleep(nanoseconds: 180_000_000)
             guard !Task.isCancelled, let source = image.picaxCGImage,
-                  let output = await ReaderImageEnhancer.shared.upscale(source),
+                  let output = await ReaderImageEnhancer.shared.upscale(source, using: enhancementModel),
                   !Task.isCancelled else { return }
             let result = PicaXPlatformImage.picaxImage(cgImage: output)
             ReaderImageMemoryCache.store(ReaderDecodedImage(image: result), key: key)

@@ -6,17 +6,26 @@ import Foundation
 actor ReaderImageEnhancer {
     static let shared = ReaderImageEnhancer()
 
-    private lazy var model: MLModel? = {
-        guard let url = Bundle.main.url(forResource: "ReaderWaifu2x", withExtension: "mlmodelc") else { return nil }
-        return try? MLModel(contentsOf: url, configuration: MLModelConfiguration())
-    }()
+    private var loaded: (model: ImageEnhancementModel, network: MLModel)?
 
-    func upscale(_ image: CGImage) -> CGImage? {
+    private func network(for model: ImageEnhancementModel) -> MLModel? {
+        if let loaded, loaded.model == model { return loaded.network }
+        guard let url = Bundle.main.url(forResource: model.resource, withExtension: "mlmodelc"),
+              let network = try? MLModel(contentsOf: url, configuration: MLModelConfiguration()) else { return nil }
+        loaded = (model, network)
+        return network
+    }
+
+    // Cap the output bitmap at 12 MP and the reader's 8192-pixel dimension limit.
+    static func supports(width: Int, height: Int) -> Bool {
+        max(width, height) <= 4096 && width * height <= 3_000_000
+    }
+
+    func upscale(_ image: CGImage, using model: ImageEnhancementModel) -> CGImage? {
         let width = image.width
         let height = image.height
-        // Cap the output bitmap at 12 MP and the reader's 8192-pixel dimension limit.
-        guard !Task.isCancelled, max(width, height) <= 4096, width * height <= 3_000_000,
-              let model,
+        guard !Task.isCancelled, Self.supports(width: width, height: height),
+              let network = network(for: model),
               let source = bitmap(width: width, height: height),
               let destination = bitmap(width: width * 2, height: height * 2),
               let input = try? MLMultiArray(shape: [3, 156, 156], dataType: .double),
@@ -28,7 +37,7 @@ actor ReaderImageEnhancer {
                 guard !Task.isCancelled else { return nil }
                 let succeeded = autoreleasepool {
                     Self.fillInput(input, from: source, x: x, y: y)
-                    guard let prediction = try? model.prediction(from: features),
+                    guard let prediction = try? network.prediction(from: features),
                           let output = prediction.featureValue(for: "conv7")?.multiArrayValue else { return false }
                     Self.writeOutput(output, from: source, to: destination, x: x, y: y)
                     return true

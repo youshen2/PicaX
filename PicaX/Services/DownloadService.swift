@@ -113,6 +113,7 @@ struct ComicDownloadTask: Identifiable, Equatable, Codable {
     var chapterIndexes: [Int]
     var detail: ComicDetailInfo?
     var downloadsComments: Bool
+    var enhancementModel: ImageEnhancementModel?
     var status: ComicDownloadTaskStatus
     var createdAt: Date
     var startedAt: Date?
@@ -123,13 +124,14 @@ struct ComicDownloadTask: Identifiable, Equatable, Codable {
     var downloadedBytes: Int64
     var errorMessage: String?
 
-    init(item: ComicListItem, chapters: [ComicChapter], chapterIndexes: [Int], detail: ComicDetailInfo?, downloadsComments: Bool) {
+    init(item: ComicListItem, chapters: [ComicChapter], chapterIndexes: [Int], detail: ComicDetailInfo?, downloadsComments: Bool, enhancementModel: ImageEnhancementModel? = nil) {
         self.id = UUID().uuidString
         self.item = item
         self.chapters = chapters
         self.chapterIndexes = chapterIndexes.sorted()
         self.detail = detail
         self.downloadsComments = downloadsComments
+        self.enhancementModel = enhancementModel
         self.status = .queued
         self.createdAt = Date()
         self.startedAt = nil
@@ -141,13 +143,14 @@ struct ComicDownloadTask: Identifiable, Equatable, Codable {
         self.errorMessage = nil
     }
 
-    init(item: ComicListItem, downloadsComments: Bool) {
+    init(item: ComicListItem, downloadsComments: Bool, enhancementModel: ImageEnhancementModel? = nil) {
         self.init(
             item: item,
             chapters: [],
             chapterIndexes: [],
             detail: nil,
-            downloadsComments: downloadsComments
+            downloadsComments: downloadsComments,
+            enhancementModel: enhancementModel
         )
     }
 
@@ -309,7 +312,7 @@ private enum DownloadTaskControlError: Error {
 }
 
 private struct DownloadedImagePageResult: Sendable {
-    let pageIndex: Int
+    let pageURL: URL
     let byteCount: Int
 }
 
@@ -637,7 +640,12 @@ final class DownloadService: ObservableObject {
         return record.comments
     }
 
-    func enqueue(detail: ComicDetailInfo, chapterIndexes: [Int], downloadsComments: Bool = false) -> DownloadEnqueueResult {
+    var defaultEnhancementModel: ImageEnhancementModel? {
+        defaults.string(forKey: DownloadSettingsKey.enhancementModel).flatMap(ImageEnhancementModel.init(rawValue:))
+    }
+
+    func enqueue(detail: ComicDetailInfo, chapterIndexes: [Int], downloadsComments: Bool = false,
+                 enhancementModel: ImageEnhancementModel? = nil) -> DownloadEnqueueResult {
         guard task(for: detail.item) == nil else {
             return .alreadyDownloading
         }
@@ -657,7 +665,8 @@ final class DownloadService: ObservableObject {
             chapters: detail.chapters,
             chapterIndexes: uniqueIndexes,
             detail: detail,
-            downloadsComments: downloadsComments
+            downloadsComments: downloadsComments,
+            enhancementModel: enhancementModel
         ))
         saveTasks()
         startIfNeeded()
@@ -675,7 +684,8 @@ final class DownloadService: ObservableObject {
 
         tasks.append(ComicDownloadTask(
             item: item,
-            downloadsComments: downloadsComments
+            downloadsComments: downloadsComments,
+            enhancementModel: defaultEnhancementModel
         ))
         saveTasks()
         startIfNeeded()
@@ -684,6 +694,7 @@ final class DownloadService: ObservableObject {
 
     func enqueue(
         items: [ComicListItem],
+        enhancementModel: ImageEnhancementModel?,
         downloadsComments: (ComicListItem) -> Bool
     ) -> [DownloadEnqueueResult] {
         guard !items.isEmpty else { return [] }
@@ -705,7 +716,8 @@ final class DownloadService: ObservableObject {
             taskIDs.insert(id)
             queuedTasks.append(ComicDownloadTask(
                 item: item,
-                downloadsComments: downloadsComments(item)
+                downloadsComments: downloadsComments(item),
+                enhancementModel: enhancementModel
             ))
             return .queued(0)
         }
@@ -1105,6 +1117,7 @@ final class DownloadService: ObservableObject {
                     chapterIndex: chapterIndex,
                     images: images,
                     comments: chapterComments,
+                    enhancementModel: preparedTask.enhancementModel,
                     taskID: id
                 )
                 appendDownloadedChapter(
@@ -1254,6 +1267,7 @@ final class DownloadService: ObservableObject {
         chapterIndex: Int,
         images: [ComicChapterImage],
         comments: [ComicComment],
+        enhancementModel: ImageEnhancementModel?,
         taskID: String
     ) async throws -> DownloadedChapterRecord {
         let directoryURL = try chapterDirectory(for: item, chapter: chapter, index: chapterIndex)
@@ -1286,6 +1300,12 @@ final class DownloadService: ObservableObject {
             }
 
             while let result = try await group.next() {
+                // Release network buffers before inference and queue only one page per book.
+                if let enhancementModel {
+                    _ = await ReaderImageEnhancer.shared.processPage(result.pageURL, model: enhancementModel)
+                    try Task.checkCancellation()
+                    try checkTaskCanContinue(taskID)
+                }
                 totalBytes += Int64(result.byteCount)
                 completedPageCount += 1
                 pendingDownloadedBytes += Int64(result.byteCount)
@@ -1307,6 +1327,11 @@ final class DownloadService: ObservableObject {
             }
         }
 
+        if enhancementModel != nil {
+            totalBytes = await Task.detached(priority: .utility) { Self.directorySize(at: directoryURL) }.value
+            try Task.checkCancellation()
+            try checkTaskCanContinue(taskID)
+        }
         return DownloadedChapterRecord(
             index: chapterIndex,
             chapter: chapter,
@@ -1347,7 +1372,7 @@ final class DownloadService: ObservableObject {
         )
         try await Self.write(storageImage.data, to: pageURL)
         try await throttleIfNeeded(downloadedBytes: downloadedData.count, startedAt: startedAt)
-        return DownloadedImagePageResult(pageIndex: pageIndex, byteCount: storageImage.data.count)
+        return DownloadedImagePageResult(pageURL: pageURL, byteCount: storageImage.data.count)
     }
 
     private func checkTaskCanContinue(_ id: String) throws {
@@ -1398,6 +1423,19 @@ final class DownloadService: ObservableObject {
         let elapsed = Date().timeIntervalSince(startedAt)
         guard expectedDuration > elapsed else { return }
         try await Task.sleep(nanoseconds: UInt64((expectedDuration - elapsed) * 1_000_000_000))
+    }
+
+    func updateEnhancedChapterSizes(_ sizes: [Int: Int64], recordID: String) {
+        guard !sizes.isEmpty, let index = records.firstIndex(where: { $0.id == recordID }) else { return }
+        var record = records[index]
+        for i in record.chapters.indices {
+            if let bytes = sizes[record.chapters[i].index] {
+                record.chapters[i].bytes = bytes
+            }
+        }
+        record.totalBytes = record.chapters.reduce(0) { $0 + $1.bytes }
+        records[index] = record
+        PicaXSQLiteStore.upsertDownloadRecord(record)
     }
 
     func appendDownloadedChapter(
@@ -1612,17 +1650,8 @@ final class DownloadService: ObservableObject {
     ) async -> [ComicChapterImage] {
         await Task.detached(priority: .utility) {
             guard let directoryURL = try? chapterDirectoryURL(item: item, chapter: chapter, index: chapterIndex),
-                  let fileURLs = try? FileManager.default.contentsOfDirectory(
-                    at: directoryURL,
-                    includingPropertiesForKeys: nil,
-                    options: [.skipsHiddenFiles]
-                  ) else {
-                return []
-            }
-
-            return fileURLs
-                .filter { isImageFile($0) }
-                .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+                  let pages = try? EnhancedPageStore.pages(in: directoryURL) else { return [] }
+            return pages
                 .enumerated()
                 .map { pageIndex, url in
                     ComicChapterImage(id: "\(chapter.id)-local-\(pageIndex + 1)", urlString: url.absoluteString)
@@ -1641,6 +1670,9 @@ final class DownloadService: ObservableObject {
         let task = Task.detached(priority: .utility) {
             try Task.checkCancellation()
             try data.write(to: url, options: .atomic)
+            if EnhancedPageStore.hasCopies(in: url.deletingLastPathComponent()) {
+                try EnhancedPageStore.removeCopies(for: url)
+            }
             try Task.checkCancellation()
         }
         try await withTaskCancellationHandler {
@@ -1704,19 +1736,9 @@ final class DownloadService: ObservableObject {
         var imageURLs: [URL] = []
 
         for chapter in record.chapters.sorted(by: { $0.index < $1.index }) {
-            guard let directoryURL = try? chapterDirectoryURL(item: record.item, chapter: chapter.chapter, index: chapter.index),
-                  let fileURLs = try? FileManager.default.contentsOfDirectory(
-                    at: directoryURL,
-                    includingPropertiesForKeys: [.isRegularFileKey],
-                    options: [.skipsHiddenFiles]
-                  ) else {
-                continue
-            }
-
-            for fileURL in fileURLs
-                .filter({ isImageFile($0) })
-                .sorted(by: { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }) {
-                imageURLs.append(fileURL)
+            let directory = try chapterDirectoryURL(item: record.item, chapter: chapter.chapter, index: chapter.index)
+            if let pages = try? EnhancedPageStore.pages(in: directory) {
+                imageURLs.append(contentsOf: pages)
             }
         }
 

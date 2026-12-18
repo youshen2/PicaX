@@ -238,7 +238,7 @@ struct ComicSearchPage: View {
         .picaxHidesTabBar(hidesTabBar)
         .searchable(
             text: $query,
-            placement: .picaxNavigationSearch,
+            placement: hidesTabBar ? .picaxNavigationSearch : .automatic,
             prompt: "搜索漫画、作者、标签"
         )
         .picaxSearchSuggestions {

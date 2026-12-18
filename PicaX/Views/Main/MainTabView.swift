@@ -37,6 +37,15 @@ struct MainTabView: View {
 
     #if os(iOS)
     @available(iOS 18.0, *)
+    private var searchTabRole: TabRole {
+        // Keep search visually distinct even when automatic keyboard focus is off.
+        #if compiler(>=6.4)
+        if #available(iOS 27.0, *) { return .prominent }
+        #endif
+        return .search
+    }
+
+    @available(iOS 18.0, *)
     private var searchIntegratedTabView: some View {
         TabView(selection: $selectedTab) {
             ForEach(AppTab.allCases) { tab in
@@ -50,7 +59,7 @@ struct MainTabView: View {
                 .badge(tab == .home ? homeBadgeCount : 0)
             }
 
-            Tab("搜索", systemImage: "magnifyingglass", value: Selection.search, role: .search) {
+            Tab("搜索", systemImage: "magnifyingglass", value: Selection.search, role: searchTabRole) {
                 PicaxNavigationContainer {
                     ComicSearchPage(hidesTabBar: false)
                         .picaxTabBarRoot()

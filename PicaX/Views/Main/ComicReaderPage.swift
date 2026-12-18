@@ -334,36 +334,36 @@ struct ComicReaderPage: View {
         .picaxReaderChrome(hidesNavigationBar: shouldHideNavigationBar, hidesStatusBar: hidesStatusBar)
         .tint(.white)
         .overlay {
-            ReaderAuxiliaryOverlayLayer(
-                configuration: auxiliaryOverlayConfiguration,
-                onSelectProgress: {
-                    presentProgressSelection()
-                }
-            )
-        }
-        .overlay {
-            if showsInlineScrubber {
-                PicaxDuoMetricsReader { _, duoMetrics in
-                    let scrubberInsets = duoMetrics.bottomCenteredOverlayInsets(
-                        baseHorizontal: 16,
-                        baseBottom: 16
+            PicaxDuoMetricsReader { _, duoMetrics in
+                VStack(spacing: 8) {
+                    ReaderAuxiliaryOverlayLayer(
+                        configuration: auxiliaryOverlayConfiguration,
+                        onSelectProgress: {
+                            presentProgressSelection()
+                        }
                     )
-                    ReaderInlineScrubberBar(
-                        chapterTitle: viewModel.navigationTitle,
-                        currentPageIndex: viewModel.currentPageIndex,
-                        pageCount: viewModel.currentChapterPageCount,
-                        canLoadPreviousChapter: viewModel.canLoadPreviousChapter,
-                        canLoadNextChapter: viewModel.canLoadNextChapter,
-                        onJumpToPage: { pageIndex in
-                            requestProgressJump(to: pageIndex, chapterIndex: viewModel.currentChapterIndex)
-                        },
-                        onLoadPreviousChapter: requestPreviousChapter,
-                        onLoadNextChapter: requestNextChapter
-                    )
-                    .padding(scrubberInsets)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    if showsInlineScrubber {
+                        let scrubberInsets = duoMetrics.bottomCenteredOverlayInsets(
+                            baseHorizontal: 16,
+                            baseBottom: 16
+                        )
+                        ReaderInlineScrubberBar(
+                            chapterTitle: viewModel.navigationTitle,
+                            currentPageIndex: viewModel.currentPageIndex,
+                            pageCount: viewModel.currentChapterPageCount,
+                            canLoadPreviousChapter: viewModel.canLoadPreviousChapter,
+                            canLoadNextChapter: viewModel.canLoadNextChapter,
+                            onJumpToPage: { pageIndex in
+                                requestProgressJump(to: pageIndex, chapterIndex: viewModel.currentChapterIndex)
+                            },
+                            onLoadPreviousChapter: requestPreviousChapter,
+                            onLoadNextChapter: requestNextChapter
+                        )
+                        .padding(scrubberInsets)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                 }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .overlay {

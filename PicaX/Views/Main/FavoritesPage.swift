@@ -584,6 +584,7 @@ private struct FavoriteDownloadAllSheet: View {
     let context: FavoriteDownloadSheetContext
     let loadTargets: @MainActor () async throws -> [ComicListItem]
     @State private var downloadsComments = false
+    @State private var enhancementModel = ""
     @State private var didApplyDefaultOptions = false
     @State private var loadState: FavoriteDownloadAllLoadState = .idle
     @State private var feedback: FavoriteDownloadAllFeedback?
@@ -628,6 +629,7 @@ private struct FavoriteDownloadAllSheet: View {
             .onAppear {
                 if !didApplyDefaultOptions {
                     downloadsComments = downloadsCommentsByDefault
+                    enhancementModel = downloadService.defaultEnhancementModel?.rawValue ?? ""
                     didApplyDefaultOptions = true
                 }
             }
@@ -671,6 +673,7 @@ private struct FavoriteDownloadAllSheet: View {
             }
         case .loaded(let items):
             Section {
+                downloadEnhancementPicker(selection: $enhancementModel)
                 Toggle("一并下载评论区", isOn: $downloadsComments)
             } footer: {
                 Text("支持评论区下载的漫画会在任务执行时同时保存详情评论和章节评论。")
@@ -786,7 +789,7 @@ private struct FavoriteDownloadAllSheet: View {
 
     private func enqueue(_ items: [ComicListItem]) {
         var summary = FavoriteDownloadAllSummary()
-        let results = downloadService.enqueue(items: items) { item in
+        let results = downloadService.enqueue(items: items, enhancementModel: ImageEnhancementModel(rawValue: enhancementModel)) { item in
             downloadsComments && item.supportsComments
         }
         for result in results {

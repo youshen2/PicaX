@@ -319,6 +319,12 @@ struct DownloadTaskRow: View {
                     .foregroundStyle(statusColor)
                     .lineLimit(2)
 
+                if let model = task.enhancementModel {
+                    Label("2× \(model.title)", systemImage: "wand.and.stars")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
                 ProgressView(value: task.progress)
                     .tint(progressTint)
 

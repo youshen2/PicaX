@@ -13,6 +13,7 @@ struct DownloadListPage: View {
 
     @State private var showsQueueSheet = false
     @State private var showsLocalImporter = false
+    @State private var enhancementBatch: DownloadEnhancementBatch?
     @State private var integrityRecord: DownloadRecord?
     @State private var showsFilterSheet = false
     @State private var selectedRecord: DownloadRecord?
@@ -126,6 +127,10 @@ struct DownloadListPage: View {
         .sheet(isPresented: $showsLocalImporter) {
             LocalComicImportSheet()
                 .picaxMacSheetFrame(width: 500, height: 420)
+        }
+        .sheet(item: $enhancementBatch) { batch in
+            DownloadEnhancementSheet(batch: batch)
+                .picaxMacSheetFrame(width: 500, height: 460)
         }
         .sheet(item: $integrityRecord) {
             DownloadIntegritySheet(record: $0)
@@ -389,6 +394,12 @@ struct DownloadListPage: View {
             #endif
 
             Button {
+                enhancementBatch = DownloadEnhancementBatch(records: [record])
+            } label: {
+                Label("画质增强", systemImage: "wand.and.stars")
+            }
+
+            Button {
                 integrityRecord = record
             } label: {
                 Label("检查完整性与修复", systemImage: "checkmark.shield")
@@ -474,6 +485,14 @@ struct DownloadListPage: View {
                 .buttonStyle(.bordered)
 
                 Spacer()
+
+                Button("增强") {
+                    enhancementBatch = DownloadEnhancementBatch(records: displayRecords.filter { selectedRecordIDs.contains($0.id) })
+                    exitBatchSelection()
+                }
+                .buttonStyle(.bordered)
+                .disabled(selectedRecordIDs.isEmpty)
+                .accessibilityLabel("批量画质增强")
 
                 Button(role: .destructive) {
                     showsBatchDeleteConfirmation = true

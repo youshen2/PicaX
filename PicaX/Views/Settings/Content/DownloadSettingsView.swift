@@ -3,6 +3,7 @@ import SwiftUI
 struct DownloadSettingsView: View {
     @EnvironmentObject private var downloadService: DownloadService
 
+    @AppStorage(DownloadSettingsKey.enhancementModel) private var enhancementModel = ""
     @AppStorage(DownloadSettingsKey.imageRetryCount) private var imageRetryCount = 2
     @AppStorage(DownloadSettingsKey.concurrentDownloadCount) private var concurrentDownloadCount = 1
     @AppStorage(DownloadSettingsKey.concurrentImageDownloadCount) private var concurrentImageDownloadCount = 3
@@ -26,6 +27,14 @@ struct DownloadSettingsView: View {
                 Text("下载内容")
             } footer: {
                 Text("评论开关会让支持评论区的漫画在打开下载面板时默认一并保存评论；历史开关会让本地已下载漫画的阅读进度写入阅读历史。")
+            }
+
+            Section {
+                downloadEnhancementPicker(selection: $enhancementModel)
+            } header: {
+                Text("画质增强（Waifu2x）")
+            } footer: {
+                Text("为新下载的页面额外保存 2 倍增强副本，阅读和导出时优先使用。处理会增加下载时间、耗电和存储占用。动图、超大图片和处理失败的页面保留原图。")
             }
 
             Section {

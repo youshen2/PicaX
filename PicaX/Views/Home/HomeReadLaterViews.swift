@@ -200,7 +200,7 @@ struct ReadLaterListPage: View {
     private func downloadAll() {
         var summary = ReadLaterDownloadSummary()
         let items = readLater.records.map(\.item)
-        let results = downloadService.enqueue(items: items) { item in
+        let results = downloadService.enqueue(items: items, enhancementModel: downloadService.defaultEnhancementModel) { item in
             downloadsCommentsByDefault && item.supportsComments
         }
         for result in results {

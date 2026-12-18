@@ -2,6 +2,18 @@ ReaderWaifu2x.mlmodel
 up_anime_noise1_scale2x_model.mlmodel, unchanged from waifu2x-ios
 https://github.com/imxieyi/waifu2x-ios/blob/5676e6258e580e5940628811123f8402950013e3/waifu2x/models/up_anime_noise1_scale2x_model.mlmodel
 
+ReaderWaifu2xScale.mlmodel
+up_anime_scale2x_model.mlmodel, unchanged from waifu2x-ios
+https://github.com/imxieyi/waifu2x-ios/blob/5676e6258e580e5940628811123f8402950013e3/waifu2x/models/up_anime_scale2x_model.mlmodel
+
+ReaderWaifu2xStrong.mlmodel
+up_anime_noise3_scale2x_model.mlmodel, unchanged from waifu2x-ios
+https://github.com/imxieyi/waifu2x-ios/blob/5676e6258e580e5940628811123f8402950013e3/waifu2x/models/up_anime_noise3_scale2x_model.mlmodel
+
+ReaderWaifu2xPhoto.mlmodel
+up_photo_noise1_scale2x_model.mlmodel, unchanged from waifu2x-ios
+https://github.com/imxieyi/waifu2x-ios/blob/5676e6258e580e5940628811123f8402950013e3/waifu2x/models/up_photo_noise1_scale2x_model.mlmodel
+
 waifu2x-ios
 https://github.com/imxieyi/waifu2x-ios
 

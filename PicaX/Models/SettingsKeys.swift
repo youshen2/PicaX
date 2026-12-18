@@ -223,6 +223,7 @@ enum DownloadSettingsKey {
     static let speedLimitKBPerSecond = "settings.download.speedLimitKBPerSecond"
     static let readsImagesFromCache = "settings.download.readsImagesFromCache"
     static let recordsDownloadedReadingHistory = "settings.download.recordsDownloadedReadingHistory"
+    static let enhancementModel = "settings.download.enhancementModel"
     static let downloadsCommentsByDefault = "settings.download.downloadsCommentsByDefault"
     static let archiveFileNameTemplate = "settings.download.archiveFileNameTemplate"
     static let showsProgressNotifications = "settings.download.showsProgressNotifications"
