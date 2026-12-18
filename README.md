@@ -150,16 +150,18 @@ alt="Get it on GitHub" align="center" height="80" /></a>
 
 ### Telegram CI 发布
 
-每次 CI 成功生成产物后，GitHub Actions 会将上一次成功编译到本次编译之间的 Commit 汇总作为 Caption，并通过 Telegram Bot 将以下 4 个未签名产物合并为同一个媒体组消息发送到频道：
+主分支构建成功后，GitHub Actions 会汇总上一次成功编译到本次编译之间的 Commit，并通过 Telegram Bot 将以下 4 个未签名产物发送到频道。
 
 - `PicaX-unsigned.ipa`
 - `PicaX-with-watch-unsigned.ipa`
 - `PicaX-WatchApp-unsigned.zip`
 - `PicaX.dmg`
 
-Caption 超过 Telegram 长度限制时会保留可容纳的 Commit，并注明省略数量及 Actions 链接，不会拆分成第二条消息。外部 Fork 发起的 Pull Request 不会读取仓库 Secrets，因此只构建和保存产物，不会发送到频道。
+普通构建和版本发布都按附件总大小分批，每批最多 49 MB，为表单和说明文字预留空间。收到 HTTP 413 时，机器人会继续拆分该批附件。单个文件超限时，机器人会发出对应的 Actions 构建页或 Release 文件下载链接。
 
-版本标签会在 GitHub Release 上传完成后以非静默方式发送版本更新消息和全部产物，并自动置顶。机器人还需要频道的置顶消息权限；标签构建不会重复发送普通 CI 消息。Telegram 不会因频道置顶额外通知所有成员，最终通知仍受订阅者的频道通知设置影响。
+首条消息附带提交摘要或版本更新说明，后续批次静默发送。摘要过长时会注明省略的 Commit 数量，并附上 Actions 链接。外部 Fork 发起的 Pull Request 只构建和保存产物。
+
+版本标签由 GitHub Release 发布流程统一推送。所有批次发送成功后，机器人会置顶带更新说明的首条消息，需要频道的置顶消息权限。实际通知取决于订阅者的频道通知设置。
 
 配置方式：
 
@@ -169,7 +171,7 @@ Caption 超过 Telegram 长度限制时会保留可容纳的 Commit，并注明�
    - `TELEGRAM_BOT_TOKEN`：机器人 Token。
    - `TELEGRAM_CHAT_ID`：频道标识；公开频道可填写 `@频道用户名`，私有频道可填写 `-100` 开头的数字 ID。
 
-如果任一 Secret 缺失、机器人没有频道发布权限或 Telegram 上传失败，`Send artifacts to Telegram channel` 任务会失败并显示原因。
+如果任一 Secret 缺失、机器人没有频道发布权限或 Telegram 发送失败，对应的 Telegram 任务会失败并显示原因。
 
 ## 特别鸣谢
 
