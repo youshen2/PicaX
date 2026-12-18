@@ -8,6 +8,7 @@ struct ReaderReadingAndComfortSections: View {
     @AppStorage(ReaderSettingsKey.multiBookContinuousReading) private var multiBookContinuousReading = false
     @AppStorage(ReaderSettingsKey.wholeBookContinuesReadingList) private var wholeBookContinuesReadingList = false
     @AppStorage(ReaderSettingsKey.backgroundTheme) private var backgroundThemeRaw = ReaderBackgroundTheme.black.rawValue
+    @AppStorage(ReaderSettingsKey.waifu2xEnabled) private var waifu2xEnabled = false
     @AppStorage(ReaderSettingsKey.reducesImageBrightnessInDarkMode) private var reducesImageBrightnessInDarkMode = false
     @AppStorage(ReaderSettingsKey.darkModeImageDimmingStrength) private var darkModeImageDimmingStrength = 0.22
     @AppStorage(ReaderSettingsKey.showsReadingListBookToast) private var showsReadingListBookToast = true
@@ -69,6 +70,12 @@ struct ReaderReadingAndComfortSections: View {
                     Slider(value: $darkModeImageDimmingStrength, in: 0.05...0.55, step: 0.05)
                 }
             }
+        }
+
+        Section {
+            Toggle("画质增强（Waifu2x）", isOn: $waifu2xEnabled)
+        } footer: {
+            Text("在设备上降噪并放大至 2 倍，适合低分辨率漫画。处理时会增加耗电，超大图片保留原图。")
         }
 
         Section {

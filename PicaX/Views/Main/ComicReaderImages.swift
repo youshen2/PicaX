@@ -230,17 +230,21 @@ struct ReaderZoomableImage: View {
     let configuration: ReaderZoomConfiguration
     let layoutAspectRatio: Double?
     let dimsImage: Bool
+    @AppStorage(ReaderSettingsKey.waifu2xEnabled) private var waifu2xEnabled = false
+    @State private var enhanced: (key: String, image: PicaXPlatformImage)?
 
     var body: some View {
+        let key = waifu2xEnabled ? "waifu2x#\(imageID)#\(image.size.width)x\(image.size.height)" : nil
+        let displayedImage = enhanced?.key == key ? (enhanced?.image ?? image) : image
         Group {
             if displayWidth != nil {
-                Image(picaxImage: image)
+                Image(picaxImage: displayedImage)
                     .resizable()
                     .scaledToFit()
                     .readerImageBrightnessReduction(dimsImage)
             } else {
                 ReaderPhotoViewImage(
-                    image: image,
+                    image: displayedImage,
                     imageID: imageID,
                     horizontalAlignment: horizontalAlignment,
                     backgroundColor: backgroundColor,
@@ -252,6 +256,25 @@ struct ReaderZoomableImage: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: reservedDisplayHeight)
+        .task(id: key, priority: .utility) {
+            if enhanced != nil { enhanced = nil }
+            guard let key else { return }
+            if let cached = ReaderImageMemoryCache.image(for: key) {
+                enhanced = (key, cached.image)
+                return
+            }
+            // Keep the decoded page visible and skip pages that scroll straight past.
+            try? await Task.sleep(nanoseconds: 180_000_000)
+            guard !Task.isCancelled, let source = image.picaxCGImage,
+                  let output = await ReaderImageEnhancer.shared.upscale(source),
+                  !Task.isCancelled else { return }
+            let result = PicaXPlatformImage.picaxImage(cgImage: output)
+            ReaderImageMemoryCache.store(ReaderDecodedImage(image: result), key: key)
+            enhanced = (key, result)
+        }
+        .onDisappear {
+            if enhanced != nil { enhanced = nil }
+        }
     }
 
     private var reservedDisplayHeight: CGFloat? {

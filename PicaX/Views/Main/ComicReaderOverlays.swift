@@ -25,6 +25,7 @@ nonisolated enum ReaderSettingsKey {
     static let pagedPreloadDelay = "settings.reader.pagedPreloadDelay"
     static let imageRetryCount = "settings.reader.imageRetryCount"
     static let imageRetryInterval = "settings.reader.imageRetryInterval"
+    static let waifu2xEnabled = "settings.reader.waifu2xEnabled"
     static let reducesImageBrightnessInDarkMode = "settings.reader.reducesImageBrightnessInDarkMode"
     static let darkModeImageDimmingStrength = "settings.reader.darkModeImageDimmingStrength"
     static let backgroundTheme = "settings.reader.backgroundTheme"
