@@ -15,14 +15,14 @@
       "iconURL": "https://raw.githubusercontent.com/youshen2/PicaX/main/PicaX/Assets.xcassets/AppIcon.appiconset/app_icon_1024.png",
       "versions": [
         {
-          "version": "1.4.2",
-          "buildNumber": "2612192",
-          "date": "2026-12-18T18:33:09Z",
-          "localizedDescription": "- 新增了 [PicaX 应用源](https://raw.githubusercontent.com/youshen2/PicaX/main/app.json)，可在 LiveContainer 中直接安装和更新 iOS 独立版\n- 阅读器工具栏新增实时画质增强开关，可一键开启或关闭 Waifu2x\n- Waifu2x 新增漫画纯放大、漫画强力降噪和照片轻度降噪模型，可在阅读设置和阅读器快捷设置中切换\n- 支持为已下载和本地导入的漫画批量增强画质，也可在下载时自动增强。保留原图，随时可移除增强副本\n- 修复了新版 iOS 中搜索标签与其他标签合并显示的问题\n- 修复了阅读器底部翻页面板与进度、电量胶囊重叠的问题\n- 修复了绅士漫画账号密码登录失败、网页登录后云端收藏显示为空的问题，并在云端收藏中增加了「全部」入口\n- 修复了登录 ExHentai 后站点测速仍显示失败、封面缩略图无法加载的问题",
-          "downloadURL": "https://github.com/youshen2/PicaX/releases/download/v1.4.2/PicaX-unsigned.ipa",
-          "size": 25113002,
+          "version": "1.4.3",
+          "buildNumber": "2612251",
+          "date": "2026-12-25T12:01:32Z",
+          "localizedDescription": "- 增加了阅读和下载设置的「下载增强模型」入口\n- 增加了 Waifu2x 新增微量降噪和中度降噪模型，iOS 18 及以上还可下载 Real-CUGAN 模型\n- 增加了可选择性下载的 Real-ESRGAN Anime 6B、 MangaJaNai（仅限非商业使用）增强模型\n- 增加了点击哔咔分类可直接浏览该分类下的漫画能力\n- 修复了带空格或特殊符号的标签在组合搜索时解析错误，以及 Hitomi 多词条搜索遗漏较早作品的问题\n- 调整了各平台的登录入口，E-Hentai、NHentai 和绅士漫画提供网页登录，JMComic 和 Hitomi 仍可单独导入 Cookie\n- 修复了 Hitomi 封面和漫画正文图片无法显示的问题\n- 修复了 E-Hentai 收藏夹无法显示自定义名称的问题，并在名称下方显示收藏数量\n- 优化了多平台多词条搜索，支持用全角「＆」组合词条、用「／」合并结果，哔咔还可用「category:冒险 & 旅行」在指定分类内搜索\n- 重构了灵动岛通知的样式",
+          "downloadURL": "https://github.com/youshen2/PicaX/releases/download/v1.4.3/PicaX-unsigned.ipa",
+          "size": 27536733,
           "minOSVersion": "15.2",
-          "sha256": "b9095e10d078d7af238bd507f115e360363a78b3a63b84298148415cddb8e4f9"
+          "sha256": "242df33d6763a0ee3ca6c84a6882fde86a09dee14a2d743edfe11d72bde635e9"
         }
       ]
     }
