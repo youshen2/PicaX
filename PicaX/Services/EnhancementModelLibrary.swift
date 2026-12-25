@@ -2,6 +2,7 @@ import Combine
 import CoreML
 import CryptoKit
 import Foundation
+import ZIPFoundation
 
 @MainActor
 final class EnhancementModelLibrary: ObservableObject {
@@ -44,24 +45,32 @@ extension ImageEnhancementModel {
         let base: String
         let files: [String]
         let source: String
-        if usesRealCUGAN {
+        switch self {
+        case .anime6B:
+            let revision = "7648d736499a324c15d0e8ce26b08cbf5008390f"
+            base = "https://huggingface.co/ddutchie/archwiz-upscalers/resolve/\(revision)"
+            source = resource + ".mlpackage"
+            files = [source + ".zip"]
+        case .cugan, .cuganHigh:
             let revision = "bba74ed48a5dce21258c4845325d1f8eaebc4ac1"
             base = "https://raw.githubusercontent.com/aiden0rchad/Waifu2x-Mac/\(revision)/Sources/UpscaleCore/Models"
             source = resource + ".mlpackage"
             files = ["Manifest.json", "Data/com.apple.CoreML/model.mlmodel", "Data/com.apple.CoreML/weights/weight.bin"]
                 .map { "\(source)/\($0)" }
-        } else {
+        case .minimal, .medium:
             let revision = "5676e6258e580e5940628811123f8402950013e3"
             base = "https://raw.githubusercontent.com/imxieyi/waifu2x-ios/\(revision)/waifu2x/models"
             source = resource + ".mlmodel"
             files = [source]
+        default:
+            throw CocoaError(.featureUnsupported)
         }
         let manager = FileManager.default
         let staging = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let package = staging.appendingPathComponent(source, isDirectory: usesRealCUGAN)
+        let package = staging.appendingPathComponent(source)
         defer { try? manager.removeItem(at: staging) }
 
-        // Hash package files in manifest, graph, weights order before handing them to Core ML.
+        // Verify the archive or ordered package files before extraction or compilation.
         var digest = SHA256()
         for path in files {
             let url = URL(string: "\(base)/\(path)")!
@@ -74,6 +83,9 @@ extension ImageEnhancementModel {
         }
         let checksum = digest.finalize().map { String(format: "%02x", $0) }.joined()
         guard checksum == packageChecksum else { throw CocoaError(.fileReadCorruptFile) }
+        if self == .anime6B {
+            try manager.unzipItem(at: package.appendingPathExtension("zip"), to: staging)
+        }
 
         let compiled: URL
         if #available(iOS 16, macOS 13, *) {

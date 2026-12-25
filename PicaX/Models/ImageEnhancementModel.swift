@@ -9,16 +9,23 @@ nonisolated enum ImageEnhancementModel: String, CaseIterable, Codable, Sendable 
     case photo
     case cugan
     case cuganHigh
+    case anime6B
 
     static let bundled = allCases.filter { $0.packageChecksum == nil }
 
     static var downloadable: [Self] {
-        if #available(iOS 18, macOS 15, visionOS 2, *) { return [.minimal, .medium, .cugan, .cuganHigh] }
-        return [.minimal, .medium]
+        var models: [Self] = [.minimal, .medium]
+        if #available(iOS 18, macOS 15, visionOS 2, *) { models += [.cugan, .cuganHigh] }
+        if #available(iOS 16, macOS 13, *) { models.append(.anime6B) }
+        return models
     }
 
-    var usesRealCUGAN: Bool {
-        self == .cugan || self == .cuganHigh
+    var downloadSize: String {
+        switch self {
+        case .anime6B: "8.3 MB"
+        case .cugan, .cuganHigh: "2.6 MB"
+        default: "2.2 MB"
+        }
     }
 
     var packageChecksum: String? {
@@ -27,6 +34,7 @@ nonisolated enum ImageEnhancementModel: String, CaseIterable, Codable, Sendable 
         case .medium: "7aa191c4c72f35ea6a5936ce28ac17e3adfa127c08a11444d93a7bc614003a8c"
         case .cugan: "9fc5ece4ad8a2ceb18bf4031d4910dfe2b62e9812238236ed6cf86f2da514471"
         case .cuganHigh: "45b1bdca4fb009f84b3a1721308c3668522eb46cc4dec37e3af1372908feb255"
+        case .anime6B: "a1ae41e2217c5a7db5605266b399bb1e0c36b21d4166793cf25968f48e113674"
         default: nil
         }
     }
@@ -41,6 +49,7 @@ nonisolated enum ImageEnhancementModel: String, CaseIterable, Codable, Sendable 
         case .photo: "照片 · 轻度降噪"
         case .cugan: "Real-CUGAN · 保留线稿"
         case .cuganHigh: "Real-CUGAN · 强力降噪"
+        case .anime6B: "Real-ESRGAN Anime 6B · 彩漫"
         }
     }
 
@@ -54,6 +63,7 @@ nonisolated enum ImageEnhancementModel: String, CaseIterable, Codable, Sendable 
         case .photo: "ReaderWaifu2xPhoto"
         case .cugan: "CUGAN"
         case .cuganHigh: "CUGANHigh"
+        case .anime6B: "RealESRGAN_x4plus_anime_6B"
         }
     }
 }

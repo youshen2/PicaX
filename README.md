@@ -73,6 +73,7 @@ alt="Get it on GitHub" align="center" height="80" /></a>
 ### 阅读器
 
 - 在阅读或下载设置中选择画质增强模型。内置四款 Waifu2x 模型，可按需下载微量降噪和中度降噪版（每款约 2.2 MB）。iOS 18 及以上、macOS 和 visionOS 还可下载 [Real-CUGAN 2× SE](https://github.com/aiden0rchad/Waifu2x-Mac/blob/bba74ed48a5dce21258c4845325d1f8eaebc4ac1/docs/models.md)（每款约 2.6 MB）。线条清晰的图可选「保留线稿」，压缩噪点明显的图可试「强力降噪」。安装后在本机处理，阅读、下载和批量增强共用模型。
+- iOS 16 及以上、macOS 和 visionOS 可下载 [Real-ESRGAN Anime 6B](https://huggingface.co/ddutchie/archwiz-upscalers)（约 8.3 MB）。适合彩漫和插画，按图块放大 4 倍后缩至 2 倍输出。处理较慢，密集的黑白网点容易被平滑。
 - 支持竖向连续滚动、竖向分页、左到右分页、右到左分页。
 - 支持章节切换、章节列表 Sheet、阅读列表 Sheet、阅读进度和阅读历史保存。
 - 阅读器工具栏提供页级书签，可保存多个章节位置、页面缩略图和备注；在线与离线阅读共用书签，整本连续阅读支持跨章节跳转。

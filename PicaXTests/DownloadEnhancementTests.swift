@@ -54,7 +54,7 @@ final class DownloadEnhancementTests: XCTestCase {
     func testDownloadQueuePreservesModelAndReadsOlderTasks() throws {
         let item = ComicListItem(id: "test", platform: .local, title: "测试", subtitle: "", coverURLString: "",
                                  tags: [], pageCount: 1, likesCount: nil, favoriteDate: nil)
-        for option: ImageEnhancementModel? in [nil, .strong, .cuganHigh] {
+        for option: ImageEnhancementModel? in [nil, .strong, .cuganHigh, .anime6B] {
             let task = ComicDownloadTask(item: item, downloadsComments: false, enhancementModel: option)
             let data = try JSONEncoder().encode(task)
             let restored = try JSONDecoder().decode(ComicDownloadTask.self, from: data)

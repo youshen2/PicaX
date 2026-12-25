@@ -32,8 +32,8 @@ actor ReaderImageEnhancer {
               let destination = bitmap(width: width * 2, height: height * 2) else { return nil }
 
         source.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        if model.usesRealCUGAN {
-            return RealCUGAN.render(network, source: source, destination: destination)
+        if let upscaler = PixelBufferUpscaler(model: model) {
+            return upscaler.render(network, source: source, destination: destination)
         }
         guard let input = try? MLMultiArray(shape: [3, 156, 156], dataType: .double),
               let features = try? MLDictionaryFeatureProvider(dictionary: ["input": input]) else { return nil }

@@ -2,19 +2,44 @@ import CoreGraphics
 import CoreML
 import CoreVideo
 
-nonisolated enum RealCUGAN {
-    // The 176 px input includes 24 px of context around a 128 px tile.
-    private static let inputSize = 176
-    private static let border = 24
-    private static let tile = inputSize - 2 * border
-    private static let overlap = 8
+nonisolated struct PixelBufferUpscaler {
+    private let inputSize: Int
+    private let border: Int
+    private let outputInset: Int
+    private let step: Int
+    private let inputName: String
+    private let outputName: String
+    private let overlap = 8
+    private var tile: Int { inputSize - 2 * border }
 
-    static func render(_ network: MLModel, source: CGContext, destination: CGContext) -> CGImage? {
+    init?(model: ImageEnhancementModel) {
+        switch model {
+        case .cugan, .cuganHigh:
+            // Real-CUGAN crops its own 24 px context before emitting the tile.
+            inputSize = 176
+            border = 24
+            outputInset = 0
+            step = 1
+            inputName = "rgb"
+            outputName = "result"
+        case .anime6B:
+            inputSize = 512
+            border = 32
+            outputInset = border * 4
+            step = 2
+            inputName = "input"
+            outputName = "output"
+        default:
+            return nil
+        }
+    }
+
+    func render(_ network: MLModel, source: CGContext, destination: CGContext) -> CGImage? {
         var buffer: CVPixelBuffer?
         let attributes = [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary
         guard CVPixelBufferCreate(nil, inputSize, inputSize, kCVPixelFormatType_32BGRA, attributes, &buffer) == kCVReturnSuccess,
               let input = buffer,
-              let features = try? MLDictionaryFeatureProvider(dictionary: ["rgb": MLFeatureValue(pixelBuffer: input)]) else { return nil }
+              let features = try? MLDictionaryFeatureProvider(dictionary: [inputName: MLFeatureValue(pixelBuffer: input)]) else { return nil }
 
         for y in stride(from: 0, to: max(source.height - overlap, 1), by: tile - overlap) {
             for x in stride(from: 0, to: max(source.width - overlap, 1), by: tile - overlap) {
@@ -22,7 +47,7 @@ nonisolated enum RealCUGAN {
                 let success = autoreleasepool {
                     guard fill(input, from: source, x: x, y: y),
                           let prediction = try? network.prediction(from: features),
-                          let output = prediction.featureValue(for: "result")?.imageBufferValue else { return false }
+                          let output = prediction.featureValue(for: outputName)?.imageBufferValue else { return false }
                     return write(output, from: source, to: destination, x: x, y: y)
                 }
                 guard success else { return nil }
@@ -31,7 +56,7 @@ nonisolated enum RealCUGAN {
         return destination.makeImage()
     }
 
-    private static func fill(_ buffer: CVPixelBuffer, from source: CGContext, x: Int, y: Int) -> Bool {
+    private func fill(_ buffer: CVPixelBuffer, from source: CGContext, x: Int, y: Int) -> Bool {
         guard CVPixelBufferLockBaseAddress(buffer, []) == kCVReturnSuccess else { return false }
         defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
         let pixels = source.data!.assumingMemoryBound(to: UInt8.self)
@@ -52,7 +77,7 @@ nonisolated enum RealCUGAN {
         return true
     }
 
-    private static func write(_ output: CVPixelBuffer, from source: CGContext, to destination: CGContext, x: Int, y: Int) -> Bool {
+    private func write(_ output: CVPixelBuffer, from source: CGContext, to destination: CGContext, x: Int, y: Int) -> Bool {
         guard CVPixelBufferLockBaseAddress(output, .readOnly) == kCVReturnSuccess else { return false }
         defer { CVPixelBufferUnlockBaseAddress(output, .readOnly) }
         let original = source.data!.assumingMemoryBound(to: UInt8.self)
@@ -61,7 +86,7 @@ nonisolated enum RealCUGAN {
         let rowBytes = CVPixelBufferGetBytesPerRow(output)
         let blend = 2 * overlap
         for row in 0..<(2 * min(tile, source.height - y)) {
-            let src = pixels + row * rowBytes
+            let src = pixels + (outputInset + row * step) * rowBytes + outputInset * 4
             let dst = result + (2 * y + row) * destination.bytesPerRow + x * 8
             let alphaRow = original + (y + row / 2) * source.bytesPerRow + x * 4
             let vertical = y == 0 ? blend : min(row + 1, blend)
@@ -72,7 +97,17 @@ nonisolated enum RealCUGAN {
                 let alpha = alphaRow[column / 2 * 4 + 3]
                 let offset = column * 4
                 for channel in 0..<3 {
-                    let value = min(src[offset + 2 - channel], alpha)
+                    let index = offset * step + 2 - channel
+                    let sample: UInt8
+                    if step == 2 {
+                        // Average 4× pixels directly into the 2× page, keeping only one 4× tile in memory.
+                        let top = Int(src[index]) + Int(src[index + 4])
+                        let bottom = Int(src[index + rowBytes]) + Int(src[index + rowBytes + 4])
+                        sample = UInt8((top + bottom + 2) / 4)
+                    } else {
+                        sample = src[index]
+                    }
+                    let value = min(sample, alpha)
                     if weight == blend * blend {
                         dst[offset + channel] = value
                     } else {
