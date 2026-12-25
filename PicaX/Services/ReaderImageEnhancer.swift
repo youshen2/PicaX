@@ -10,8 +10,10 @@ actor ReaderImageEnhancer {
 
     private func network(for model: ImageEnhancementModel) -> MLModel? {
         if let loaded, loaded.model == model { return loaded.network }
-        guard let url = Bundle.main.url(forResource: model.resource, withExtension: "mlmodelc"),
-              let network = try? MLModel(contentsOf: url, configuration: MLModelConfiguration()) else { return nil }
+        let url = model.packageChecksum == nil
+            ? Bundle.main.url(forResource: model.resource, withExtension: "mlmodelc")
+            : model.compiledURL
+        guard let url, let network = try? MLModel(contentsOf: url, configuration: MLModelConfiguration()) else { return nil }
         loaded = (model, network)
         return network
     }
@@ -27,11 +29,15 @@ actor ReaderImageEnhancer {
         guard !Task.isCancelled, Self.supports(width: width, height: height),
               let network = network(for: model),
               let source = bitmap(width: width, height: height),
-              let destination = bitmap(width: width * 2, height: height * 2),
-              let input = try? MLMultiArray(shape: [3, 156, 156], dataType: .double),
-              let features = try? MLDictionaryFeatureProvider(dictionary: ["input": input]) else { return nil }
+              let destination = bitmap(width: width * 2, height: height * 2) else { return nil }
 
         source.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        if model.usesRealCUGAN {
+            return RealCUGAN.render(network, source: source, destination: destination)
+        }
+        guard let input = try? MLMultiArray(shape: [3, 156, 156], dataType: .double),
+              let features = try? MLDictionaryFeatureProvider(dictionary: ["input": input]) else { return nil }
+
         for y in stride(from: 0, to: height, by: Self.tileSize) {
             for x in stride(from: 0, to: width, by: Self.tileSize) {
                 guard !Task.isCancelled else { return nil }

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ReaderReadingAndComfortSections: View {
+    @ObservedObject private var modelLibrary = EnhancementModelLibrary.shared
     @AppStorage(ReaderSettingsKey.hidesStatusBar) private var hidesStatusBar = false
     @AppStorage(ReaderSettingsKey.keepsScreenAwake) private var keepsScreenAwake = false
     @AppStorage(ReaderSettingsKey.readingMode) private var readingMode = ReaderReadingMode.topToBottomContinuous.rawValue
@@ -74,13 +75,14 @@ struct ReaderReadingAndComfortSections: View {
         }
 
         Section {
-            Toggle("画质增强（Waifu2x）", isOn: $waifu2xEnabled)
+            Toggle("画质增强", isOn: $waifu2xEnabled)
             if waifu2xEnabled {
                 Picker("增强模型", selection: $enhancementModel) {
-                    ForEach(ImageEnhancementModel.allCases, id: \.self) { model in
+                    ForEach(modelLibrary.installed, id: \.self) { model in
                         Text(model.title).tag(model)
                     }
                 }
+                enhancementModelDownloads(modelLibrary)
             }
         } footer: {
             Text("阅读时在设备上放大至 2 倍，处理时会增加耗电。已有增强副本的页面直接使用副本，超大图片保留原图。")

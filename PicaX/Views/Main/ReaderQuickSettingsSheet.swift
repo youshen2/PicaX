@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ReaderQuickSettingsSheet: View {
+    @ObservedObject private var modelLibrary = EnhancementModelLibrary.shared
     @Environment(\.dismiss) private var dismiss
 
     @AppStorage(ReaderSettingsKey.readingMode) private var readingModeRawValue = ReaderReadingMode.topToBottomContinuous.rawValue
@@ -79,13 +80,14 @@ struct ReaderQuickSettingsSheet: View {
                 }
 
                 Section {
-                    Toggle("画质增强（Waifu2x）", isOn: $waifu2xEnabled)
+                    Toggle("画质增强", isOn: $waifu2xEnabled)
                     if waifu2xEnabled {
                         Picker("增强模型", selection: $enhancementModel) {
-                            ForEach(ImageEnhancementModel.allCases, id: \.self) { model in
+                            ForEach(modelLibrary.installed, id: \.self) { model in
                                 Text(model.title).tag(model)
                             }
                         }
+                        enhancementModelDownloads(modelLibrary)
                     }
                     Toggle("深色模式降低图片亮度", isOn: $reducesImageBrightnessInDarkMode)
 

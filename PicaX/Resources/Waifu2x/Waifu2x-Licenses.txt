@@ -14,6 +14,10 @@ ReaderWaifu2xPhoto.mlmodel
 up_photo_noise1_scale2x_model.mlmodel, unchanged from waifu2x-ios
 https://github.com/imxieyi/waifu2x-ios/blob/5676e6258e580e5940628811123f8402950013e3/waifu2x/models/up_photo_noise1_scale2x_model.mlmodel
 
+On-demand models from waifu2x-ios (5676e6258e580e5940628811123f8402950013e3)
+up_anime_noise0_scale2x_model.mlmodel
+up_anime_noise2_scale2x_model.mlmodel
+
 waifu2x-ios
 https://github.com/imxieyi/waifu2x-ios
 

@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct DownloadSettingsView: View {
+    @ObservedObject private var modelLibrary = EnhancementModelLibrary.shared
     @EnvironmentObject private var downloadService: DownloadService
 
     @AppStorage(DownloadSettingsKey.enhancementModel) private var enhancementModel = ""
@@ -31,8 +32,9 @@ struct DownloadSettingsView: View {
 
             Section {
                 downloadEnhancementPicker(selection: $enhancementModel)
+                enhancementModelDownloads(modelLibrary)
             } header: {
-                Text("画质增强（Waifu2x）")
+                Text("画质增强")
             } footer: {
                 Text("为新下载的页面额外保存 2 倍增强副本，阅读和导出时优先使用。处理会增加下载时间、耗电和存储占用。动图、超大图片和处理失败的页面保留原图。")
             }

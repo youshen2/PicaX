@@ -28,7 +28,7 @@ final class DownloadEnhancementTests: XCTestCase {
 
         let enhancer = ReaderImageEnhancer.shared
         var variants = Set<Data>()
-        for model in ImageEnhancementModel.allCases {
+        for model in ImageEnhancementModel.bundled {
             let result = await enhancer.processPage(first, model: model)
             XCTAssertEqual(result, .changed, model.title)
             let copy = EnhancedPageStore.copyURL(for: first, model: model)
@@ -42,8 +42,8 @@ final class DownloadEnhancementTests: XCTestCase {
             XCTAssertEqual(image.height, 80)
             variants.insert(try Data(contentsOf: copy))
         }
-        XCTAssertEqual(variants.count, ImageEnhancementModel.allCases.count)
-        let repeated = await enhancer.processPage(first, model: ImageEnhancementModel.allCases.last)
+        XCTAssertEqual(variants.count, ImageEnhancementModel.bundled.count)
+        let repeated = await enhancer.processPage(first, model: ImageEnhancementModel.bundled.last)
         XCTAssertEqual(repeated, .unchanged)
         let removed = await enhancer.processPage(first, model: nil)
         XCTAssertEqual(removed, .changed)
@@ -54,7 +54,7 @@ final class DownloadEnhancementTests: XCTestCase {
     func testDownloadQueuePreservesModelAndReadsOlderTasks() throws {
         let item = ComicListItem(id: "test", platform: .local, title: "测试", subtitle: "", coverURLString: "",
                                  tags: [], pageCount: 1, likesCount: nil, favoriteDate: nil)
-        for option: ImageEnhancementModel? in [nil, .strong] {
+        for option: ImageEnhancementModel? in [nil, .strong, .cuganHigh] {
             let task = ComicDownloadTask(item: item, downloadsComments: false, enhancementModel: option)
             let data = try JSONEncoder().encode(task)
             let restored = try JSONDecoder().decode(ComicDownloadTask.self, from: data)

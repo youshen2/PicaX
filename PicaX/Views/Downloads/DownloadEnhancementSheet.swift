@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct DownloadEnhancementSheet: View {
+    @ObservedObject private var modelLibrary = EnhancementModelLibrary.shared
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var downloadService: DownloadService
     let batch: DownloadEnhancementBatch
@@ -17,13 +18,14 @@ struct DownloadEnhancementSheet: View {
                 Section {
                     Text("已选 \(batch.records.count) 部漫画，共 \(batch.pageCount) 页")
                     Picker("增强模型", selection: $model) {
-                        ForEach(ImageEnhancementModel.allCases, id: \.self) { option in
+                        ForEach(modelLibrary.installed, id: \.self) { option in
                             Text(option.title).tag(option)
                         }
                     }
                     .disabled(operation != nil)
+                    if operation == nil { enhancementModelDownloads(modelLibrary) }
                 } footer: {
-                    Text("使用 Waifu2x 在本机放大至 2 倍，原图会保留。阅读和导出时优先使用增强副本。同一模型会跳过已处理页，切换模型会替换原有副本。")
+                    Text("在本机放大至 2 倍，原图会保留。阅读和导出时优先使用增强副本。同一模型会跳过已处理页，切换模型会替换原有副本。")
                 }
 
                 if operation != nil {

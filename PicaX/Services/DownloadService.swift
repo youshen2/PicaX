@@ -641,7 +641,8 @@ final class DownloadService: ObservableObject {
     }
 
     var defaultEnhancementModel: ImageEnhancementModel? {
-        defaults.string(forKey: DownloadSettingsKey.enhancementModel).flatMap(ImageEnhancementModel.init(rawValue:))
+        let name = defaults.string(forKey: DownloadSettingsKey.enhancementModel)
+        return EnhancementModelLibrary.shared.installed.first { $0.rawValue == name }
     }
 
     func enqueue(detail: ComicDetailInfo, chapterIndexes: [Int], downloadsComments: Bool = false,
