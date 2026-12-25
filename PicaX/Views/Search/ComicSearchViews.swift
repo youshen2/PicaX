@@ -885,7 +885,7 @@ struct ComicTagComicsPage: View {
                 LoadingComicListView(accentColor: tag.platform.accentColor)
             case .loaded(let comics):
                 if comics.isEmpty {
-                    ContentUnavailableView("暂无漫画", systemImage: "tag", description: Text("这个标签没有返回漫画"))
+                    ContentUnavailableView("暂无漫画", systemImage: "tag", description: Text("当前列表为空"))
                 } else {
                     ComicListSection(
                         comics: comics,

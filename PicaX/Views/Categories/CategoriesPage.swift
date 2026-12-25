@@ -35,11 +35,15 @@ struct CategoriesPage: View {
                         Section(group.title) {
                             ForEach(group.items) { item in
                                 NavigationLink {
-                                    ComicSearchPage(
-                                        initialQuery: searchQuery(for: item),
-                                        platform: item.platform,
-                                        recordsInitialSearchInHistory: false
-                                    )
+                                    if item.platform == .picacg {
+                                        ComicTagComicsPage(tag: item.tag)
+                                    } else {
+                                        ComicSearchPage(
+                                            initialQuery: item.query,
+                                            platform: item.platform,
+                                            recordsInitialSearchInHistory: false
+                                        )
+                                    }
                                 } label: {
                                     CategoryListRow(item: item)
                                 }
@@ -99,13 +103,5 @@ struct CategoriesPage: View {
             account: platformAccounts.account(for: selectedPlatform),
             force: force
         )
-    }
-
-    private func searchQuery(for item: ComicCategoryItem) -> String {
-        let categoryPrefix = "category:"
-        guard item.query.hasPrefix(categoryPrefix) else {
-            return item.query
-        }
-        return String(item.query.dropFirst(categoryPrefix.count))
     }
 }
