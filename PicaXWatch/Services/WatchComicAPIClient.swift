@@ -1345,20 +1345,12 @@ private extension WatchComicAPIClient {
             throw WatchComicAPIError.invalidURL("ehentai favorite folders")
         }
         let html = try await requestString(url: url, headers: headers)
-        let names = parseEhentaiFavoriteFolderNames(html)
-        return [WatchFavoriteFolder(id: "-1", title: "全部", subtitle: "E-Hentai 收藏夹", platform: .eHentai)] +
-            names.enumerated().map { index, title in
-                WatchFavoriteFolder(id: "\(index)", title: title, subtitle: "E-Hentai 收藏夹", platform: .eHentai)
-            }
-    }
-
-    func parseEhentaiFavoriteFolderNames(_ html: String) -> [String] {
-        html.regexMatches(#"<div class="fp".*?</div>"#, options: [.dotMatchesLineSeparators]).compactMap { row in
-            let values = row.regexMatches(#"<[^>]+>(.*?)</[^>]+>"#, options: [.dotMatchesLineSeparators])
-                .map(\.strippingHTML)
-                .filter { !$0.isEmpty }
-            return values.last
+        let folders = try EhentaiFavoriteFolder.parse(html)
+        guard !folders.isEmpty else {
+            throw WatchComicAPIError.invalidResponse("无法读取 E-Hentai 收藏夹，请检查登录状态。")
         }
+        return [WatchFavoriteFolder(id: "-1", title: "全部", subtitle: "E-Hentai 收藏夹", platform: .eHentai)] +
+            folders.map { WatchFavoriteFolder(id: $0.id, title: $0.name, subtitle: $0.subtitle, platform: .eHentai) }
     }
 
     func parseEhentaiGalleries(_ html: String, favoriteDate: Date? = nil) -> [WatchComicItem] {

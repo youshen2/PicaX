@@ -95,11 +95,12 @@ extension ComicContentService {
             throw ComicContentError.invalidURL("ehentai favorite folders")
         }
         let html = try await requestString(url: url, headers: headers)
-        let names = parseEhentaiFavoriteFolderNames(html)
-        return ([PlatformFavoriteFolder(id: "-1", title: "全部", subtitle: "E-Hentai 收藏夹", platform: .eHentai)] +
-                names.enumerated().map { index, title in
-                    PlatformFavoriteFolder(id: "\(index)", title: title, subtitle: "E-Hentai 收藏夹", platform: .eHentai)
-                })
+        let folders = try EhentaiFavoriteFolder.parse(html)
+        guard !folders.isEmpty else {
+            throw ComicContentError.invalidResponse("无法读取 E-Hentai 收藏夹，请检查登录状态。")
+        }
+        return [PlatformFavoriteFolder(id: "-1", title: "全部", subtitle: "E-Hentai 收藏夹", platform: .eHentai)] +
+            folders.map { PlatformFavoriteFolder(id: $0.id, title: $0.name, subtitle: $0.subtitle, platform: .eHentai) }
     }
 
     func addEhentaiFavorite(item: ComicListItem, folderID: String, account: PlatformAccount?) async throws {
@@ -206,22 +207,6 @@ extension ComicContentService {
             return false
         }
         return button.contains("href=") && !button.contains(#"href="""#)
-    }
-
-    func parseEhentaiFavoriteFolderNames(_ html: String) -> [String] {
-        let names = html.regexMatches(#"<div class="fp".*?</div>"#, options: [.dotMatchesLineSeparators]).compactMap { row -> String? in
-            let values = row.regexMatches(#"<[^>]+>(.*?)</[^>]+>"#, options: [.dotMatchesLineSeparators])
-                .map(\.strippingHTML)
-                .filter { !$0.isEmpty }
-            guard values.count >= 3 else { return nil }
-            let count = values[0]
-            let name = values[2]
-            return count.isEmpty ? name : "\(name) (\(count))"
-        }
-        if names.count >= 10 {
-            return Array(names.prefix(10))
-        }
-        return names + (names.count..<10).map { "Favorite \($0)" }
     }
 
     func ehentaiAccountHeaders(account: PlatformAccount, referer: String) throws -> [String: String] {
