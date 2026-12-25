@@ -105,14 +105,12 @@ enum ComicPlatform: String, CaseIterable, Codable, Identifiable, Sendable {
 
     var loginWebsite: String? {
         switch self {
-        case .picacg, .jmComic, .copyManga, .local:
+        case .picacg, .jmComic, .hitomi, .copyManga, .local:
             nil
         case .nhentai:
             "\(PlatformFeatureSettings.frontendBaseURL(for: .nhentai))/login/?next=/"
         case .eHentai:
             "https://forums.e-hentai.org/index.php?act=Login&CODE=00"
-        case .hitomi:
-            PlatformFeatureSettings.frontendBaseURL(for: .hitomi)
         case .htManga:
             "\(PlatformFeatureSettings.frontendBaseURL(for: .htManga))/users-login.html"
         }

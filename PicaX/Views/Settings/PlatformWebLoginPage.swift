@@ -169,34 +169,12 @@ struct PlatformWebLoginPage: View {
 
     private func makeAccount(cookies: [HTTPCookie], currentURL: URL?, userAgent: String?, automatic: Bool) async throws -> PlatformAccount {
         let relevantCookies = cookies.filter { platform.acceptsWebLoginCookie($0) }
-        let tokenCookie = relevantCookies.first { platform.tokenCookieNames.contains($0.name) }
-        let refreshCookie = relevantCookies.first { platform.refreshTokenCookieNames.contains($0.name) }
         let accountUserAgent = PlatformWebUserAgent.normalized(userAgent)
 
         switch platform {
-        case .copyManga, .local:
-            throw PlatformWebLoginError.notReady
-        case .picacg:
-            guard let token = tokenCookie?.value, !token.isEmpty else {
-                throw PlatformWebLoginError.notReady
-            }
-            let profile = try await service.loadPicacgProfile(token: token)
-            return PlatformAccount(
-                platform: platform,
-                username: profile.email,
-                credential: PlatformCredential(
-                    token: token,
-                    refreshToken: nil,
-                    tokenType: nil,
-                    password: nil,
-                    cookies: relevantCookies.map(StoredHTTPCookie.init(cookie:)),
-                    userAgent: accountUserAgent,
-                    baseURL: PlatformFeatureSettings.frontendBaseURL(for: platform),
-                    source: .web,
-                    profile: PlatformAccountProfile(email: profile.email, username: profile.id, nickname: profile.name)
-                )
-            )
         case .nhentai:
+            let tokenCookie = relevantCookies.first { $0.name == "access_token" }
+            let refreshCookie = relevantCookies.first { $0.name == "refresh_token" }
             let hasTokenOrSessionCookie = tokenCookie != nil || relevantCookies.contains { $0.name == "sessionid" }
             let hasXSRFCookieAfterLoginPage = relevantCookies.contains { $0.name == "XSRF-TOKEN" } && currentURL?.isLikelyLoginPage != true
             guard !relevantCookies.isEmpty,
@@ -225,11 +203,6 @@ struct PlatformWebLoginPage: View {
                 throw PlatformWebLoginError.notReady
             }
             return cookieBackedAccount(cookies: relevantCookies, currentURL: currentURL, userAgent: accountUserAgent)
-        case .jmComic:
-            guard !automatic, !relevantCookies.isEmpty else {
-                throw PlatformWebLoginError.notReady
-            }
-            return cookieBackedAccount(cookies: relevantCookies, currentURL: currentURL, userAgent: accountUserAgent)
         case .htManga:
             guard !relevantCookies.isEmpty, !automatic || currentURL?.isLikelyLoginPage != true else {
                 throw PlatformWebLoginError.notReady
@@ -237,11 +210,8 @@ struct PlatformWebLoginPage: View {
             let account = cookieBackedAccount(cookies: relevantCookies, currentURL: currentURL, userAgent: accountUserAgent)
             _ = try await service.htMangaFavoritesHTML(account: account)
             return account
-        case .hitomi:
-            guard !relevantCookies.isEmpty else {
-                throw PlatformWebLoginError.notReady
-            }
-            return cookieBackedAccount(cookies: relevantCookies, currentURL: currentURL, userAgent: accountUserAgent)
+        default:
+            throw PlatformWebLoginError.notReady
         }
     }
 
@@ -250,8 +220,8 @@ struct PlatformWebLoginPage: View {
             platform: platform,
             username: platform.webLoginDisplayName(cookies: cookies, fallback: currentURL?.host),
             credential: PlatformCredential(
-                token: cookies.first { platform.tokenCookieNames.contains($0.name) }?.value,
-                refreshToken: cookies.first { platform.refreshTokenCookieNames.contains($0.name) }?.value,
+                token: nil,
+                refreshToken: nil,
                 tokenType: nil,
                 password: nil,
                 cookies: cookies.map(StoredHTTPCookie.init(cookie:)),
@@ -283,36 +253,7 @@ private enum PlatformWebLoginError: LocalizedError {
 
 private extension ComicPlatform {
     var webLoginWaitingText: String {
-        switch self {
-        case .picacg:
-            "请在网页中完成登录。"
-        case .nhentai:
-            "请在网页中完成登录。"
-        case .eHentai:
-            "请在网页中完成登录。"
-        case .jmComic, .htManga, .hitomi, .copyManga, .local:
-            "登录完成后点“完成”保存。"
-        }
-    }
-
-    var tokenCookieNames: Set<String> {
-        switch self {
-        case .picacg:
-            ["token", "access_token"]
-        case .nhentai:
-            ["access_token"]
-        default:
-            []
-        }
-    }
-
-    var refreshTokenCookieNames: Set<String> {
-        switch self {
-        case .nhentai:
-            ["refresh_token"]
-        default:
-            []
-        }
+        self == .htManga ? "登录完成后点“完成”保存。" : "请在网页中完成登录。"
     }
 
     func acceptsWebLoginCookie(_ cookie: HTTPCookie) -> Bool {
@@ -331,26 +272,20 @@ private extension ComicPlatform {
             }
         }
         switch self {
-        case .copyManga, .local:
-            break
-        case .picacg:
-            hosts.append("picacomic.com")
         case .nhentai:
             hosts.append("nhentai.net")
         case .eHentai:
             hosts.append(contentsOf: ["e-hentai.org", "exhentai.org"])
-        case .jmComic:
-            hosts.append(contentsOf: ["18comic.vip", "jmcomic1.me"])
-        case .hitomi:
-            hosts.append("hitomi.la")
         case .htManga:
             hosts.append(contentsOf: ["wnacg.com", "www.wnacg.com"])
+        default:
+            return []
         }
         return Array(Set(hosts))
     }
 
     func webLoginDisplayName(cookies: [HTTPCookie], fallback: String?) -> String {
-        if let token = cookies.first(where: { tokenCookieNames.contains($0.name) })?.value, !token.isEmpty {
+        if self == .nhentai, cookies.contains(where: { $0.name == "access_token" && !$0.value.isEmpty }) {
             return title
         }
         if let memberID = cookies.first(where: { $0.name == "ipb_member_id" })?.value, !memberID.isEmpty {

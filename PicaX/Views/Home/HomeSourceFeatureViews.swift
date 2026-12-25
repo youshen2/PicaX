@@ -147,7 +147,11 @@ struct HomeComicSourceFeaturePage: View {
         } header: {
             Text("前端")
         } footer: {
-            Text("用于网页登录、分享链接，以及支持网页解析的来源请求。")
+            if platform.loginWebsite != nil {
+                Text("用于网页登录、分享链接和网页解析。")
+            } else {
+                Text("用于分享链接和网页访问。")
+            }
         }
     }
 

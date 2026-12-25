@@ -21,8 +21,7 @@ final class PicacgAuthenticationTests: XCTestCase {
         XCTAssertEqual(error.localizedDescription, "HTTP 401")
     }
 
-    func testPicacgDoesNotOfferWebLogin() {
-        XCTAssertNil(ComicPlatform.picacg.loginWebsite)
-        XCTAssertNotNil(ComicPlatform.nhentai.loginWebsite)
+    func testWebLoginPlatforms() {
+        XCTAssertEqual(Set(ComicPlatform.allCases.filter { $0.loginWebsite != nil }), [.eHentai, .nhentai, .htManga])
     }
 }
