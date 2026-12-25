@@ -12,18 +12,61 @@ nonisolated struct ComicSearchClause: Equatable, Hashable, Sendable {
     }
 
     func keyword(for platform: ComicPlatform) -> String {
-        guard terms.count > 1 else { return terms[0] }
-
         switch platform {
         case .nhentai, .eHentai:
-            return terms.map(Self.quotedTag).joined(separator: " ")
-        case .picacg, .htManga, .jmComic, .hitomi, .copyManga, .local:
-            return terms.joined(separator: " ")
+            // A single free-form query can already contain several native filters.
+            return terms.count == 1 ? terms[0] : terms.map(Self.quotedTag).joined(separator: " ")
+        case .picacg:
+            return picacgFilters.keyword
+        case .htManga, .jmComic, .hitomi, .copyManga, .local:
+            return plainTerms.joined(separator: " ")
         }
     }
 
+    var plainTerms: [String] {
+        terms.map(Self.unquoted)
+    }
+
+    var picacgFilters: (keyword: String, categories: [String]) {
+        var categories = [String]()
+        var words = [String]()
+        for term in terms {
+            if term.lowercased().hasPrefix("category:") {
+                categories.append(Self.unquoted(String(term.dropFirst("category:".count))))
+            } else {
+                words.append(Self.unquoted(term))
+            }
+        }
+        return (words.joined(separator: " "), categories)
+    }
+
+    var hitomiTerms: [String] {
+        var operands = terms
+        if terms.count == 1 {
+            let tokens = SearchQueryTagTermTranslator.searchTokens(from: terms[0])
+            if tokens.first?.contains(":") != true || tokens.dropFirst().contains(where: { $0.contains(":") }) {
+                operands = tokens
+            }
+        }
+        return operands.map { term in
+            if let colon = term.firstIndex(of: ":"), !term.hasPrefix("\"") {
+                return String(term[...colon]) + Self.unquoted(String(term[term.index(after: colon)...]))
+            }
+            return Self.unquoted(term)
+        }
+    }
+
+    private static func unquoted(_ term: String) -> String {
+        guard term.count >= 2, term.first == "\"", term.last == "\"" else { return term }
+        return String(term.dropFirst().dropLast())
+    }
+
     private static func quotedTag(_ term: String) -> String {
-        term.contains(where: \.isWhitespace) && !term.contains("\"") ? "\"\(term)\"" : term
+        guard term.contains(where: \.isWhitespace), !term.contains("\"") else { return term }
+        let start = term.first == "-" || term.first == "+" ? term.index(after: term.startIndex) : term.startIndex
+        let valueStart = term.firstIndex(of: ":").map { term.index(after: $0) } ?? start
+        let value = term[valueStart...].trimmingCharacters(in: .whitespaces)
+        return "\(term[..<valueStart])\"\(value)\""
     }
 }
 

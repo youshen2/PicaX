@@ -583,7 +583,7 @@ enum SearchQueryTagTermTranslator {
         return prefix + translation.query
     }
 
-    private nonisolated static func searchTokens(from query: String) -> [String] {
+    nonisolated static func searchTokens(from query: String) -> [String] {
         var tokens: [String] = []
         var current = ""
         var isQuoted = false

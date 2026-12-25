@@ -208,10 +208,10 @@ extension ComicContentService {
         try await loadPicacgFilteredComics(filter: "c", value: category, page: page, account: account)
     }
 
-    func loadPicacgFilteredComics(filter: String, value: String, page: Int, account: PlatformAccount?) async throws -> [ComicListItem] {
+    func loadPicacgFilteredComics(filter: String, value: String, page: Int, account: PlatformAccount?, sort: String? = nil) async throws -> [ComicListItem] {
         let token = try await picacgToken(account: account)
-        let encodedValue = value.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? value
-        let sort = PlatformFeatureSettings.picacgDefaultSort()
+        let encodedValue = value.searchQueryEncoded
+        let sort = sort ?? PlatformFeatureSettings.picacgDefaultSort()
         let json = try await picacgJSON(path: "comics?page=\(page)&\(filter)=\(encodedValue)&s=\(sort)", token: token)
         return try picacgItems(from: json, arrayPath: ["data", "comics", "docs"])
     }
@@ -270,13 +270,12 @@ extension ComicContentService {
         _ = try await picacgJSON(path: "comics/\(item.id)/comments", method: "POST", token: token, body: body)
     }
 
-    func searchPicacg(keyword: String, page: Int, account: PlatformAccount?, sort: String? = nil) async throws -> [ComicListItem] {
+    func searchPicacg(keyword: String, page: Int, account: PlatformAccount?, sort: String? = nil, categories: [String] = []) async throws -> [ComicListItem] {
         let token = try await picacgToken(account: account)
         let resolvedSort = sort ?? PlatformFeatureSettings.picacgDefaultSort()
-        let body = try JSONSerialization.data(withJSONObject: [
-            "keyword": keyword,
-            "sort": resolvedSort
-        ])
+        var parameters: [String: Any] = ["keyword": keyword, "sort": resolvedSort]
+        if !categories.isEmpty { parameters["categories"] = categories }
+        let body = try JSONSerialization.data(withJSONObject: parameters)
         let json = try await picacgJSON(path: "comics/advanced-search?page=\(page)", method: "POST", token: token, body: body)
         return try picacgItems(from: json, arrayPath: ["data", "comics", "docs"])
     }

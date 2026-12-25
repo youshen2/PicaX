@@ -1,6 +1,7 @@
 import Foundation
 
 struct ComicContentService: Sendable {
+    let hitomiSearchIndex = HitomiSearchIndex()
     private let providedSession: URLSession?
     private let localStore: LocalFavoritesStore
 
@@ -419,40 +420,53 @@ struct ComicContentService: Sendable {
         account: PlatformAccount?,
         page: Int = 1,
         options: ComicSearchAdvancedOptions? = nil
-    ) async throws -> [ComicListItem] {
-        let trimmed = query.keyword(for: platform).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
+    ) async throws -> ComicSearchResultPage {
+        guard !query.terms.isEmpty else { return ComicSearchResultPage([]) }
+        let items: [ComicListItem]
+        var trimmed: String { query.keyword(for: platform).trimmingCharacters(in: .whitespacesAndNewlines) }
         let resolvedOptions = options ?? ComicSearchAdvancedOptions()
 
         switch platform {
         case .picacg:
-            return try await searchPicacg(keyword: trimmed, page: page, account: account, sort: resolvedOptions.sortValue(for: platform))
+            let filters = query.picacgFilters
+            if filters.keyword.isEmpty, filters.categories.count == 1 {
+                items = try await loadPicacgFilteredComics(
+                    filter: "c", value: filters.categories[0], page: page, account: account, sort: resolvedOptions.sortValue(for: platform)
+                )
+            } else {
+                items = try await searchPicacg(
+                    keyword: filters.keyword, page: page, account: account,
+                    sort: resolvedOptions.sortValue(for: platform), categories: filters.categories
+                )
+            }
         case .nhentai:
             let translatedKeyword = searchKeywordByTranslatingChineseTerms(trimmed, for: platform)
-            return try await searchNhentai(query: resolvedOptions.keyword(translatedKeyword, for: platform), page: page, sort: resolvedOptions.sortValue(for: platform))
+            items = try await searchNhentai(query: resolvedOptions.keyword(translatedKeyword, for: platform), page: page, sort: resolvedOptions.sortValue(for: platform))
         case .eHentai:
             let translatedKeyword = searchKeywordByTranslatingChineseTerms(trimmed, for: platform)
-            return try await searchEhentai(query: resolvedOptions.keyword(translatedKeyword, for: platform), page: page, account: account)
+            items = try await searchEhentai(query: resolvedOptions.keyword(translatedKeyword, for: platform), page: page, account: account)
         case .copyManga:
-            return try await copyMangaItems(.fromQuery(trimmed), page: page)
+            return try await searchCopyManga(terms: query.plainTerms, page: page)
         case .htManga:
             let tag = ComicTagReference(title: trimmed, query: trimmed, platform: platform, urlString: nil)
-            return try await searchHtManga(tag: tag, page: page)
+            items = try await searchHtManga(tag: tag, page: page)
         case .jmComic:
-            return try await searchJmComic(
+            items = try await searchJmComic(
                 query: BlockingKeywordService.jmKeywordByApplyingBlocks(to: trimmed),
                 page: page,
                 sort: resolvedOptions.sortValue(for: platform)
             )
         case .local:
-            return PicaXSQLiteStore.loadDownloadRecords().filter {
+            let terms = query.plainTerms
+            items = PicaXSQLiteStore.loadDownloadRecords().filter {
                 $0.item.platform == .local
             }.map(\.item).filter { item in
-                query.terms.allSatisfy { item.title.localizedCaseInsensitiveContains($0.trimmingCharacters(in: CharacterSet(charactersIn: "\""))) }
+                terms.allSatisfy { item.title.localizedCaseInsensitiveContains($0) }
             }.dropFirst((max(page, 1) - 1) * 30).prefix(30).map { $0 }
         case .hitomi:
-            return try await searchHitomi(terms: query.terms, page: page)
+            items = try await searchHitomi(terms: query.hitomiTerms, page: page)
         }
+        return ComicSearchResultPage(items)
     }
 
     private func searchKeywordByTranslatingChineseTerms(_ keyword: String, for platform: ComicPlatform) -> String {

@@ -22,7 +22,7 @@ extension ComicContentService {
     }
 
     func searchEhentai(query: String, page: Int, account: PlatformAccount? = nil) async throws -> [ComicListItem] {
-        let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+        let encoded = query.searchQueryEncoded
         let pageIndex = max(0, page - 1)
         let pageQuery = pageIndex == 0 ? "" : "&page=\(pageIndex)"
         guard let url = URL(string: "\(ehentaiBaseURL)/?f_search=\(encoded)\(pageQuery)") else {

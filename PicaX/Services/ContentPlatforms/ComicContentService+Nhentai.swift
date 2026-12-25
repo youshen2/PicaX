@@ -33,7 +33,7 @@ extension ComicContentService {
     }
 
     func searchNhentai(query: String, page: Int, sort: String = "date") async throws -> [ComicListItem] {
-        let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? query
+        let encoded = query.searchQueryEncoded
         guard let url = URL(string: "https://nhentai.net/api/v2/search?query=\(encoded)&page=\(page)&sort=\(sort)") else {
             throw ComicContentError.invalidURL("nhentai tag \(query)")
         }

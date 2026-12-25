@@ -14,11 +14,16 @@ final class CopyMangaTests: XCTestCase {
         let filtered = try await service.searchComics(
             platform: .copyManga, query: ComicSearchClause(terms: [theme.query]), account: nil
         )
-        XCTAssertEqual(filtered.first?.id, "sample")
-        let items = try await service.searchComics(
+        XCTAssertEqual(filtered.items.first?.id, "sample")
+        let combined = try await service.searchComics(
+            platform: .copyManga, query: ComicSearchClause(terms: ["作者", theme.query, "示例"]), account: nil
+        )
+        XCTAssertEqual(combined.items.first?.id, "sample")
+        XCTAssertFalse(combined.hasMore)
+        let page = try await service.searchComics(
             platform: .copyManga, query: ComicSearchClause(terms: ["A+B & 海"]), account: nil, page: 2
         )
-        let item = try XCTUnwrap(items.first)
+        let item = try XCTUnwrap(page.items.first)
         XCTAssertEqual(item.readingHistoryID, "copyManga-sample")
         XCTAssertEqual(item.subtitle, "作者")
         let detail = try await service.loadDetail(item: item, account: nil)

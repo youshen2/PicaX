@@ -145,13 +145,13 @@ final class ComicSearchViewModel: ObservableObject {
                 let request = requests[index]
                 group.addTask {
                     do {
-                        let items = try await service.searchComics(
+                        let page = try await service.searchComics(
                             platform: request.platform, query: request.clause,
                             account: accounts[request.platform], page: request.page, options: options
                         )
-                        return SearchResponse(index: index, items: items, error: nil)
+                        return SearchResponse(index: index, page: page, error: nil)
                     } catch {
-                        return SearchResponse(index: index, items: nil,
+                        return SearchResponse(index: index, page: nil,
                                               error: error.isTaskCancellation ? "搜索已取消" : error.localizedDescription)
                     }
                 }
@@ -163,9 +163,10 @@ final class ComicSearchViewModel: ObservableObject {
                 guard generation == requestGeneration, !Task.isCancelled else { group.cancelAll(); return }
                 let index = response.index
                 let request = requests[index]
-                if let items = response.items {
+                if let page = response.page {
+                    let items = page.items
                     currentPages[request.id] = request.page
-                    requestHasMore[request.id] = !items.isEmpty
+                    requestHasMore[request.id] = page.hasMore
                     requests[index].status = .loaded(items.count)
                     var appendedAny = false
                     for item in items where loadedIDs.insert(item.readingHistoryID).inserted {
@@ -230,7 +231,7 @@ final class ComicSearchViewModel: ObservableObject {
 
 private nonisolated struct SearchResponse: Sendable {
     let index: Int
-    let items: [ComicListItem]?
+    let page: ComicSearchResultPage?
     let error: String?
 }
 

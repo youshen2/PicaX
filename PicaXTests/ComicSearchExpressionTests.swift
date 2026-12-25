@@ -28,6 +28,21 @@ final class ComicSearchExpressionTests: XCTestCase {
         XCTAssertEqual(clause.keyword(for: .picacg), "magical girl 萝 莉")
     }
 
+    func testPlatformQueriesKeepNamespacesOutsideQuotedValues() throws {
+        let clauses = try ComicSearchExpressionParser.clauses(from: #"artist:alpha beta ＆ -tag:full color ／ category:冒险 & "A+B & C""#)
+        XCTAssertEqual(clauses[0].keyword(for: .eHentai), #"artist:"alpha beta" -tag:"full color""#)
+        XCTAssertEqual(clauses[1].picacgFilters.categories, ["冒险"])
+        XCTAssertEqual(clauses[1].picacgFilters.keyword, "A+B & C")
+        XCTAssertEqual("A+B & C".searchQueryEncoded, "A%2BB%20%26%20C")
+    }
+
+    func testHitomiUsesLanguageSpecificIndexForQuotedTag() {
+        let clause = ComicSearchClause(terms: [#"language:english tag:"full color""#])
+        let query = HitomiSearch(clause.hitomiTerms)
+        XCTAssertEqual(query.terms, ["tag:full color"])
+        XCTAssertEqual(query.indexPath(for: query.terms[0]), "n/tag/full color-english.nozomi")
+    }
+
     func testMixedOperatorsUseSlashBetweenAllTagClauses() throws {
         let clauses = try ComicSearchExpressionParser.clauses(from: "猫娘&萝莉/御 姐")
 

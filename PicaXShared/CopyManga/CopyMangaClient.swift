@@ -28,6 +28,10 @@ nonisolated struct CopyMangaClient: Sendable {
     }
 
     func comics(_ listing: Listing, page: Int) async throws -> [CopyMangaComic] {
+        try await comicPage(listing, page: page).list
+    }
+
+    func comicPage(_ listing: Listing, page: Int) async throws -> CopyMangaPage<CopyMangaComic> {
         let limit = 30
         var query = ["limit": String(limit), "offset": String((max(page, 1) - 1) * limit)]
         let path: String
@@ -47,8 +51,7 @@ nonisolated struct CopyMangaClient: Sendable {
             query["theme"] = theme
             query["ordering"] = "-datetime_updated"
         }
-        let result: CopyMangaPage<CopyMangaComic> = try await get(path, query: query)
-        return result.list
+        return try await get(path, query: query)
     }
 
     func themes() async throws -> [CopyMangaTag] {

@@ -114,34 +114,12 @@ extension ComicContentService {
     }
 
     func searchHitomi(terms: [String], page: Int) async throws -> [ComicListItem] {
-        let terms = terms
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        guard !terms.isEmpty else { return [] }
-
-        let idLists = try await withThrowingTaskGroup(of: (Int, [Int]).self) { group in
-            for (index, term) in terms.enumerated() {
-                group.addTask {
-                    (index, try await hitomiSearchIDs(query: term))
-                }
-            }
-
-            var result = Array(repeating: [Int](), count: terms.count)
-            for try await (index, ids) in group {
-                result[index] = ids
-            }
-            return result
-        }
-
-        let firstIDs = idLists[0]
-        let matchingIDs = idLists.dropFirst().reduce(Set(firstIDs)) { partialResult, ids in
-            partialResult.intersection(ids)
-        }
-        let ids = firstIDs.filter { matchingIDs.contains($0) }
+        let search = HitomiSearch(terms)
+        guard !search.terms.isEmpty else { return [] }
         let pageSize = 24
-        let start = max(0, (page - 1) * pageSize)
-        guard start < ids.count else { return [] }
-        return try await hitomiItems(for: Array(ids.dropFirst(start)), limit: pageSize)
+        let ids = try await hitomiSearchIndex.page(search, number: page, size: pageSize, domain: hitomiDataDomain, service: self)
+        guard !ids.isEmpty else { return [] }
+        return try await hitomiItems(for: ids, limit: pageSize)
     }
 
     func hitomiItems(for ids: [Int], limit: Int) async throws -> [ComicListItem] {
@@ -191,16 +169,8 @@ extension ComicContentService {
     }
 
     func hitomiSearchIDs(query: String) async throws -> [Int] {
-        let normalized = query.lowercased().trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "_", with: " ")
-        guard !normalized.isEmpty else {
-            return try await hitomiIDsFromNozomi(path: "index-all.nozomi", maxIDs: 80)
-        }
-        if normalized.contains(":") {
-            return try await hitomiIDsForNamespacedQuery(normalized)
-        }
-
         let version = try await hitomiIndexVersion()
-        let key = Array(SHA256.hash(data: Data(normalized.utf8)).prefix(4))
+        let key = Array(SHA256.hash(data: Data(query.utf8)).prefix(4))
         let node = try await hitomiIndexNode(field: "galleries", address: 0, version: version)
         guard let dataRange = try await hitomiBSearch(field: "galleries", key: key, node: node, version: version) else {
             return []
@@ -208,31 +178,12 @@ extension ComicContentService {
         return try await hitomiIDsFromIndexData(offset: dataRange.offset, length: dataRange.length, version: version)
     }
 
-    func hitomiIDsForNamespacedQuery(_ query: String) async throws -> [Int] {
-        let parts = query.split(separator: ":", maxSplits: 1).map(String.init)
-        guard parts.count == 2 else { return [] }
-        let namespace = parts[0]
-        let value = parts[1]
-        if namespace == "language" {
-            return try await hitomiIDsFromNozomi(path: "n/index-\(value).nozomi", maxIDs: 120)
-        }
-        let area: String
-        let tag: String
-        if namespace == "female" || namespace == "male" {
-            area = "tag"
-            tag = query
-        } else {
-            area = namespace
-            tag = value
-        }
-        return try await hitomiIDsFromNozomi(path: "n/\(area)/\(tag)-all.nozomi", maxIDs: 120)
-    }
-
-    func hitomiIDsFromNozomi(path: String, maxIDs: Int) async throws -> [Int] {
+    func hitomiIDsFromNozomi(path: String, maxIDs: Int?) async throws -> [Int] {
         let url = try hitomiURL(path: path)
-        let end = max(3, maxIDs * 4 - 1)
-        let data = try await requestData(url: url, headers: hitomiHeaders(referer: hitomiPublicBaseURL).merging(["Range": "bytes=0-\(end)"]) { _, new in new })
-        return hitomiIDs(fromBigEndianData: data)
+        var headers = hitomiHeaders(referer: hitomiPublicBaseURL)
+        if let maxIDs { headers["Range"] = "bytes=0-\(maxIDs * 4 - 1)" }
+        let data = try await requestData(url: url, headers: headers)
+        return await hitomiSearchIndex.decode(data)
     }
 
     func hitomiIndexVersion() async throws -> String {
@@ -333,13 +284,6 @@ extension ComicContentService {
             if lhs[index] > rhs[index] { return 1 }
         }
         return 0
-    }
-
-    func hitomiIDs(fromBigEndianData data: Data) -> [Int] {
-        let bytes = [UInt8](data)
-        return stride(from: 0, to: bytes.count - (bytes.count % 4), by: 4).compactMap { offset in
-            hitomiInt32BE(bytes, at: offset)
-        }
     }
 
     func hitomiInt32BE(_ bytes: [UInt8], at offset: Int) -> Int? {

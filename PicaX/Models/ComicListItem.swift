@@ -609,8 +609,7 @@ nonisolated struct ComicSearchAdvancedOptions: Equatable, Codable, Sendable {
 
     nonisolated func keyword(_ keyword: String, for platform: ComicPlatform) -> String {
         guard let language = language(for: platform) else { return keyword }
-        let tokens = keyword
-            .split(whereSeparator: \.isWhitespace)
+        let tokens = SearchQueryTagTermTranslator.searchTokens(from: keyword)
             .filter { !$0.lowercased().hasPrefix("language:") }
         let cleaned = tokens.joined(separator: " ")
         let languageFilter = "language:\(language.rawValue)"

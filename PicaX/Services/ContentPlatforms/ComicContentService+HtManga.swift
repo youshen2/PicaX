@@ -187,7 +187,7 @@ extension ComicContentService {
         if let tagURL = tag.urlString, !tagURL.isEmpty {
             urlString = htMangaPagedURL(tagURL, page: page)
         } else {
-            let encoded = tag.query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? tag.query
+            let encoded = tag.query.searchQueryEncoded
             urlString = htMangaPagedURL("\(base)/search/?q=\(encoded)&f=_all&s=create_time_DESC&syn=yes", page: page)
         }
         guard let url = URL(string: urlString) else {

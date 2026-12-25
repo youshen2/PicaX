@@ -48,8 +48,8 @@ nonisolated enum ComicSearchExpressionTokenizer {
 
             let kind: Kind
             switch character {
-            case "/": kind = .slash
-            case "&": kind = .ampersand
+            case "/", "／": kind = .slash
+            case "&", "＆": kind = .ampersand
             case "(", "（": kind = .openingParenthesis
             case ")", "）": kind = .closingParenthesis
             default: continue

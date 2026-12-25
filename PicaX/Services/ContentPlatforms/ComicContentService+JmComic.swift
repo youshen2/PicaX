@@ -182,7 +182,7 @@ extension ComicContentService {
         guard !trimmed.isEmpty else {
             return try await jmComicItems(from: jmJSON(path: "latest?page=\(page)"))
         }
-        let encoded = trimmed.urlEncoded.replacingOccurrences(of: "%20", with: "+")
+        let encoded = trimmed.searchQueryEncoded.replacingOccurrences(of: "%20", with: "+")
         let json = try await jmJSON(path: "search?&search_query=\(encoded)&o=\(sort)&page=\(page)")
         return try jmComicItems(from: json)
     }

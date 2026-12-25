@@ -11,6 +11,23 @@ extension ComicContentService {
         try await copyManga.comics(listing, page: page).map { $0.listItem() }
     }
 
+    func searchCopyManga(terms: [String], page: Int) async throws -> ComicSearchResultPage {
+        // The API accepts one theme or keyword. Apply the rest to the returned metadata.
+        var filters = terms
+        let anchor = filters.remove(at: filters.firstIndex { $0.hasPrefix("theme:") } ?? 0)
+        let result = try await copyManga.comicPage(.fromQuery(anchor), page: page)
+        let matches = result.list.filter { comic in
+            filters.allSatisfy { term in
+                if let theme = term.removingPrefix("theme:") {
+                    return comic.theme?.contains { $0.pathWord == theme } == true
+                }
+                return ([comic.name] + comic.authors + comic.themes).contains { $0.localizedCaseInsensitiveContains(term) }
+            }
+        }
+        return ComicSearchResultPage(matches.map { $0.listItem() },
+                                     hasMore: !result.list.isEmpty && result.offset + result.list.count < result.total)
+    }
+
     func loadCopyMangaDetail(item: ComicListItem) async throws -> ComicDetailInfo {
         let (comic, entries) = try await copyManga.detail(id: item.id)
         let themes = (comic.theme ?? []).map {
