@@ -10,7 +10,8 @@ func enhancementModelDownloads(_ library: EnhancementModelLibrary) -> some View 
     } else if !library.remaining.isEmpty {
         Menu {
             ForEach(library.remaining, id: \.self) { model in
-                Button("\(model.title)（\(model.downloadSize)）") {
+                let note = model == .mangaJaNai ? "，仅限非商业使用" : ""
+                Button("\(model.title)（\(model.downloadSize)\(note)）") {
                     Task { await library.download(model) }
                 }
             }

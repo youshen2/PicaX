@@ -29,6 +29,13 @@ nonisolated struct PixelBufferUpscaler {
             step = 2
             inputName = "input"
             outputName = "output"
+        case .mangaJaNai:
+            inputSize = 256
+            border = 16
+            outputInset = border * 2
+            step = 1
+            inputName = "rgb"
+            outputName = "result"
         default:
             return nil
         }

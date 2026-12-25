@@ -27,12 +27,14 @@ actor ReaderImageEnhancer {
         let width = image.width
         let height = image.height
         guard !Task.isCancelled, Self.supports(width: width, height: height),
-              let network = network(for: model),
               let source = bitmap(width: width, height: height),
               let destination = bitmap(width: width * 2, height: height * 2) else { return nil }
 
         source.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        if let upscaler = PixelBufferUpscaler(model: model) {
+        // The monochrome model would turn color covers into halftones.
+        let selected = model == .mangaJaNai && Self.hasColor(source) ? ImageEnhancementModel.standard : model
+        guard let network = network(for: selected) else { return nil }
+        if let upscaler = PixelBufferUpscaler(model: selected) {
             return upscaler.render(network, source: source, destination: destination)
         }
         guard let input = try? MLMultiArray(shape: [3, 156, 156], dataType: .double),
@@ -52,6 +54,24 @@ actor ReaderImageEnhancer {
             }
         }
         return destination.makeImage()
+    }
+
+    private static func hasColor(_ source: CGContext) -> Bool {
+        let pixels = source.data!.assumingMemoryBound(to: UInt8.self)
+        // Ignore slight JPEG tints and isolated colored pixels on scanned pages.
+        let threshold = source.width * source.height / (8 * 8 * 500)
+        var colored = 0
+        for y in stride(from: 0, to: source.height, by: 8) {
+            let row = pixels + y * source.bytesPerRow
+            for x in stride(from: 0, to: source.width, by: 8) {
+                let p = row + x * 4
+                if max(p[0], p[1], p[2]) - min(p[0], p[1], p[2]) > 16 {
+                    colored += 1
+                    if colored > threshold { return true }
+                }
+            }
+        }
+        return false
     }
 
     private func bitmap(width: Int, height: Int) -> CGContext? {

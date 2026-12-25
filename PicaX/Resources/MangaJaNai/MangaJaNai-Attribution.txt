@@ -1,0 +1,11 @@
+MangaJaNai V1 4x 1200p by the-database
+https://github.com/the-database/MangaJaNai
+ONNX conversion by haesslerian
+https://huggingface.co/haesslerian/MangaJaNai_V1_ONNX/blob/2f67ff30209f2e0c75b7c55e6f3ffc3adbc960f7/4x_MangaJaNai_1200p_V1_ESRGAN_70k.onnx
+
+Licensed under Creative Commons Attribution-NonCommercial 4.0 International.
+https://creativecommons.org/licenses/by-nc/4.0/
+
+PicaX converts the network to a Core ML template with fixed 256 px inputs,
+FP16 parameters and 2x output via average pooling. Weights are downloaded
+separately and converted on the device.

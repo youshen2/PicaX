@@ -46,6 +46,11 @@ extension ImageEnhancementModel {
         let files: [String]
         let source: String
         switch self {
+        case .mangaJaNai:
+            let revision = "2f67ff30209f2e0c75b7c55e6f3ffc3adbc960f7"
+            base = "https://huggingface.co/haesslerian/MangaJaNai_V1_ONNX/resolve/\(revision)"
+            source = resource + ".mlpackage"
+            files = ["4x_MangaJaNai_1200p_V1_ESRGAN_70k.onnx"]
         case .anime6B:
             let revision = "7648d736499a324c15d0e8ce26b08cbf5008390f"
             base = "https://huggingface.co/ddutchie/archwiz-upscalers/resolve/\(revision)"
@@ -85,6 +90,8 @@ extension ImageEnhancementModel {
         guard checksum == packageChecksum else { throw CocoaError(.fileReadCorruptFile) }
         if self == .anime6B {
             try manager.unzipItem(at: package.appendingPathExtension("zip"), to: staging)
+        } else if self == .mangaJaNai {
+            try MangaJaNaiTemplate.assemble(from: staging.appendingPathComponent(files[0]), at: package)
         }
 
         let compiled: URL
