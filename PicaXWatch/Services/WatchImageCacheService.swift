@@ -257,6 +257,9 @@ enum WatchImageCacheService {
         ]
         if HtMangaGallery.isImageHost(url) {
             headers["Referer"] = HtMangaGallery.defaultBaseURL + "/"
+        } else if HitomiImageRoutes.isImageURL(url) {
+            headers["Referer"] = "https://hitomi.la/"
+            headers["Origin"] = "https://hitomi.la"
         } else if host.contains("nhentai") {
             headers["Referer"] = "https://nhentai.net/"
         } else if host.contains("e-hentai") || host.contains("exhentai") || host.contains("ehgt") {

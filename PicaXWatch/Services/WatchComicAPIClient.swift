@@ -1096,7 +1096,7 @@ private extension WatchComicAPIClient {
     }
 
     var hitomiDataDomain: String {
-        let value = UserDefaults.standard.string(forKey: WatchHitomiSettingsKey.dataDomain) ?? ""
+        let value = UserDefaults.standard.string(forKey: HitomiImageRoutes.domainKey) ?? ""
         return normalizedDomain(value, fallback: "gold-usergeneratedcontent.net")
     }
 
@@ -1274,14 +1274,9 @@ private extension WatchComicAPIClient {
     func loadHitomiImages(item: WatchComicItem) async throws -> [String] {
         let id = try hitomiID(from: item.id)
         let json = try await hitomiGalleryJSON(id: id)
-        let gg = try await hitomiGG(galleryID: id)
+        let routes = try await hitomiRoutes()
         let files = json["files"] as? [[String: Any]] ?? []
-        return files.compactMap { file in
-            guard let hash = file["hash"] as? String, !hash.isEmpty else { return nil }
-            let name = file["name"] as? String ?? "\(hash).webp"
-            let ext = (file.intValue(for: "haswebp") == 1) ? "webp" : (name.components(separatedBy: ".").last ?? "jpg")
-            return hitomiImageURL(hash: hash, ext: ext, gg: gg)
-        }
+        return files.compactMap { ($0["hash"] as? String).flatMap(routes.pageURL) }
     }
 }
 
@@ -1543,9 +1538,10 @@ private extension WatchComicAPIClient {
     }
 
     func hitomiItems(for ids: [Int], limit: Int) async throws -> [WatchComicItem] {
+        let routes = try await hitomiRoutes()
         var items = [WatchComicItem]()
         for id in ids.prefix(limit * 2) {
-            if let item = try? await hitomiBrief(id: "\(id)") {
+            if let item = try? await hitomiBrief(id: "\(id)", routes: routes) {
                 items.append(item)
             }
             if items.count >= limit { break }
@@ -1553,19 +1549,18 @@ private extension WatchComicAPIClient {
         return items
     }
 
-    func hitomiBrief(id: String) async throws -> WatchComicItem {
+    func hitomiBrief(id: String, routes: HitomiImageRoutes) async throws -> WatchComicItem {
         let url = try hitomiURL(path: "galleryblock/\(id).html")
         let html = try await requestString(url: url, headers: hitomiHeaders(referer: hitomiPublicBaseURL))
         let title = html.firstRegexCapture(#"<h1[^>]*class="[^"]*lillie[^"]*"[^>]*>\s*<a[^>]*>(.*?)</a>"#)?.htmlDecoded ?? id
         let linkPath = html.firstRegexCapture(#"<h1[^>]*class="[^"]*lillie[^"]*"[^>]*>\s*<a[^>]+href="([^"]+)""#) ?? "/galleries/\(id).html"
         let artist = html.firstRegexCapture(#"<div[^>]*class="[^"]*artist-list[^"]*"[^>]*>.*?<a[^>]*>(.*?)</a>"#)?.htmlDecoded ?? "N/A"
-        let coverSource = html.firstRegexCapture(#"<div[^>]*class="[^"]*(?:dj-img1|cg-img1)[^"]*"[^>]*>.*?<source[^>]+data-srcset="([^"]+)""#)
         return WatchComicItem(
             id: absoluteURL(linkPath, baseURL: hitomiPublicBaseURL),
             platform: .hitomi,
             title: title,
             subtitle: artist,
-            coverURLString: hitomiCoverURL(from: coverSource),
+            coverURLString: routes.coverURL(in: html),
             tags: [],
             pageCount: nil,
             favoriteDate: nil
@@ -1600,73 +1595,14 @@ private extension WatchComicAPIClient {
         }
     }
 
-    func hitomiCoverURL(from source: String?) -> String {
-        guard var cover = source?.trimmingCharacters(in: .whitespacesAndNewlines), !cover.isEmpty else {
-            return ""
+    func hitomiRoutes() async throws -> HitomiImageRoutes {
+        let url = try hitomiURL(path: "gg.js?_=\(Int(Date().timeIntervalSince1970))")
+        let script = try await requestString(url: url, headers: hitomiHeaders(referer: hitomiPublicBaseURL + "/"))
+        guard let routes = HitomiImageRoutes(script: script, domain: hitomiDataDomain) else {
+            throw WatchComicAPIError.invalidResponse("无法解析 Hitomi 图片服务器配置。")
         }
-        if cover.hasPrefix("//") {
-            cover = String(cover.dropFirst(2))
-            if let slash = cover.firstIndex(of: "/") {
-                cover = String(cover[slash...])
-            }
-        }
-        if let range = cover.range(of: #"2x.*"#, options: .regularExpression) {
-            cover.removeSubrange(range)
-        }
-        cover = cover.replacingOccurrences(of: " ", with: "")
-            .replacingOccurrences(of: "avifbigtn", with: "webpbigtn")
-            .replacingOccurrences(of: ".avif", with: ".webp")
-        return cover.hasPrefix("http") ? cover : "https://atn.\(hitomiDataDomain)\(cover)"
+        return routes
     }
-
-    func hitomiGG(galleryID: String) async throws -> WatchHitomiGGData {
-        let url = try hitomiURL(path: "gg.js?_=1683939645979")
-        let js = try await requestString(url: url, headers: hitomiHeaders(referer: "\(hitomiPublicBaseURL)/reader/\(galleryID).html"))
-        let numbers = js.regexMatches(#"(?<=case )\d+"#)
-        let b = js.firstRegexCapture(#"b: '(\d+)"#) ?? "0"
-        let initialG = js.firstRegexCapture(#"var o = ([0-9]+)"#).flatMap(Int.init) ?? 1
-        return WatchHitomiGGData(numbers: Set(numbers), b: b, initialG: initialG)
-    }
-
-    func hitomiImageURL(hash: String, ext: String, gg: WatchHitomiGGData) -> String {
-        let path = "\(gg.b)/\(hitomiHashSuffix(hash))/\(hash)"
-        let raw = "https://\(hitomiDataDomain)/\(path).\(ext)"
-        return raw.replacingOccurrences(of: "https://", with: "https://\(hitomiSubdomain(from: raw, base: "w", gg: gg)).")
-    }
-
-    func hitomiHashSuffix(_ hash: String) -> String {
-        guard hash.count >= 3 else { return "" }
-        let lastThree = hash.suffix(3)
-        return Int(lastThree, radix: 16).map(String.init) ?? ""
-    }
-
-    func hitomiSubdomain(from url: String, base: String, gg: WatchHitomiGGData) -> String {
-        let pattern = #"/[0-9a-f]{61}([0-9a-f]{2})([0-9a-f])"#
-        guard let regex = try? NSRegularExpression(pattern: pattern),
-              let match = regex.firstMatch(in: url, range: NSRange(url.startIndex..<url.endIndex, in: url)),
-              match.numberOfRanges > 2,
-              let firstRange = Range(match.range(at: 1), in: url),
-              let secondRange = Range(match.range(at: 2), in: url),
-              let value = Int(String(url[secondRange]) + String(url[firstRange]), radix: 16) else {
-            return "a"
-        }
-        let bit = gg.numbers.contains("\(value)") ? (~gg.initialG & 1) : gg.initialG
-        let character = bit == 0 ? "a" : "b"
-        if base == "w" {
-            return character == "a" ? "w1" : "w2"
-        }
-        return "\(character)\(base)"
-    }
-}
-
-private enum WatchHitomiSettingsKey {
-    static let dataDomain = "settings.platformFeature.hitomi.dataDomain"
-}
-
-private struct WatchHitomiGGData {
-    let numbers: Set<String>
-    let b: String
-    let initialG: Int
 }
 
 private extension WatchComicAPIClient {

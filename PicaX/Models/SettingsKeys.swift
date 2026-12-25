@@ -555,7 +555,7 @@ enum PlatformFeatureSettingsKey {
     static let jmAutoSelectAPIEndpoint = "settings.platformFeature.jm.autoSelectAPIEndpoint"
     static let jmAutoCheckIn = "settings.platformFeature.jm.autoCheckIn"
     static let jmFavoriteSort = "settings.platformFeature.jm.favoriteSort"
-    static let hitomiDataDomain = "settings.platformFeature.hitomi.dataDomain"
+    static let hitomiDataDomain = HitomiImageRoutes.domainKey
     static let ehentaiPrefersOriginalImage = "settings.platformFeature.ehentai.prefersOriginalImage"
     static let ehentaiIgnoresContentWarning = "settings.platformFeature.ehentai.ignoresContentWarning"
     static let ehentaiPrefersJapaneseTitle = "settings.platformFeature.ehentai.prefersJapaneseTitle"

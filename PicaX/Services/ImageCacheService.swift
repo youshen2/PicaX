@@ -215,6 +215,11 @@ enum ImageCacheService {
             request.httpShouldHandleCookies = false
             let headers = await host.headers(account: platformAccounts?.account(for: .eHentai))
             headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
+        } else if HitomiImageRoutes.isImageURL(url) {
+            let base = await PlatformFeatureSettings.frontendBaseURL(for: .hitomi)
+            request.setValue(base + "/", forHTTPHeaderField: "Referer")
+            request.setValue(base, forHTTPHeaderField: "Origin")
+            request.setValue(PlatformWebUserAgent.defaultBrowser, forHTTPHeaderField: "User-Agent")
         } else if HtMangaGallery.isImageHost(url) {
             let base = await PlatformFeatureSettings.frontendBaseURL(for: .htManga)
             request.setValue(base + "/", forHTTPHeaderField: "Referer")
