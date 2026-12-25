@@ -228,10 +228,50 @@ enum DownloadSettingsKey {
     static let archiveFileNameTemplate = "settings.download.archiveFileNameTemplate"
     static let showsProgressNotifications = "settings.download.showsProgressNotifications"
     static let showsProgressLiveActivity = "settings.download.showsProgressLiveActivity"
+    static let liveActivityCompactStyle = "settings.download.liveActivityCompactStyle"
+    static let liveActivityAccentStyle = "settings.download.liveActivityAccentStyle"
+    static let liveActivityHidesComicTitle = "settings.download.liveActivityHidesComicTitle"
     static let progressNotificationUpdateIntervalSeconds = "settings.download.progressNotificationUpdateIntervalSeconds"
 
     static let defaultArchiveFileNameTemplate = "{title}"
     static let defaultProgressNotificationUpdateIntervalSeconds = 2
+    static let defaultLiveActivityCompactStyle = DownloadLiveActivityCompactStyle.percentage.rawValue
+    static let defaultLiveActivityAccentStyle = DownloadLiveActivityAccentStyle.system.rawValue
+}
+
+enum DownloadLiveActivityCompactStyle: String, CaseIterable, Identifiable {
+    case percentage
+    case unitProgress
+    case queueCount
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .percentage:
+            "进度百分比"
+        case .unitProgress:
+            "章节 / 页数"
+        case .queueCount:
+            "任务数量"
+        }
+    }
+}
+
+enum DownloadLiveActivityAccentStyle: String, CaseIterable, Identifiable {
+    case system
+    case platform
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .system:
+            "跟随系统"
+        case .platform:
+            "跟随漫画平台"
+        }
+    }
 }
 
 enum SearchSettingsKey {

@@ -515,6 +515,21 @@ final class DownloadService: ObservableObject {
         if defaults.object(forKey: DownloadSettingsKey.showsProgressLiveActivity) == nil {
             defaults.set(true, forKey: DownloadSettingsKey.showsProgressLiveActivity)
         }
+        if defaults.object(forKey: DownloadSettingsKey.liveActivityCompactStyle) == nil {
+            defaults.set(
+                DownloadSettingsKey.defaultLiveActivityCompactStyle,
+                forKey: DownloadSettingsKey.liveActivityCompactStyle
+            )
+        }
+        if defaults.object(forKey: DownloadSettingsKey.liveActivityAccentStyle) == nil {
+            defaults.set(
+                DownloadSettingsKey.defaultLiveActivityAccentStyle,
+                forKey: DownloadSettingsKey.liveActivityAccentStyle
+            )
+        }
+        if defaults.object(forKey: DownloadSettingsKey.liveActivityHidesComicTitle) == nil {
+            defaults.set(false, forKey: DownloadSettingsKey.liveActivityHidesComicTitle)
+        }
         if defaults.object(forKey: DownloadSettingsKey.progressNotificationUpdateIntervalSeconds) == nil {
             defaults.set(
                 DownloadSettingsKey.defaultProgressNotificationUpdateIntervalSeconds,

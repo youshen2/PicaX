@@ -11,6 +11,7 @@ final class DownloadProgressPresentationService {
     private static let progressNotificationID = "picax.download.progress"
     private static let notificationThreadID = "picax.downloads"
     private static let activityID = "picax.download.progress"
+    private static let liveActivityMinimumUpdateInterval: TimeInterval = 0.5
 
     private let defaults: UserDefaults
     private let notificationCenter: UNUserNotificationCenter
@@ -19,10 +20,15 @@ final class DownloadProgressPresentationService {
     private var pendingNotificationSnapshot: DownloadProgressPresentationSnapshot?
     private var scheduledNotificationTask: Task<Void, Never>?
     private var lastActivitySnapshot: DownloadProgressPresentationSnapshot?
+    private var lastActivityUpdateDate = Date.distantPast
+    private var pendingActivitySnapshot: DownloadProgressPresentationSnapshot?
+    private var scheduledActivityUpdateTask: Task<Void, Never>?
+    private var isRequestingActivity = false
 
     #if canImport(ActivityKit)
     @available(iOS 16.1, *)
     private typealias DownloadActivity = Activity<PicaXDownloadActivityAttributes>
+    private var lastPublishedActivityStateStorage: Any?
     #endif
 
     init(
@@ -145,23 +151,75 @@ final class DownloadProgressPresentationService {
         #if canImport(ActivityKit)
         guard #available(iOS 16.1, *) else { return }
 
-        Task {
-            guard let snapshot else {
+        pendingActivitySnapshot = snapshot
+
+        guard let snapshot else {
+            scheduledActivityUpdateTask?.cancel()
+            scheduledActivityUpdateTask = nil
+            Task {
                 await endLiveActivityIfAvailable()
-                return
             }
+            return
+        }
 
-            let state = PicaXDownloadActivityAttributes.ContentState(
-                title: snapshot.title,
-                detail: snapshot.statusText,
-                progress: snapshot.progress,
-                completedUnitCount: snapshot.completedUnitCount,
-                totalUnitCount: snapshot.totalUnitCount,
-                activeTaskCount: snapshot.activeTaskCount,
-                queuedTaskCount: snapshot.queuedTaskCount
-            )
-            lastActivitySnapshot = snapshot
+        let nextState = makeLiveActivityContentState(from: snapshot)
+        let previousState = lastPublishedActivityStateStorage as? PicaXDownloadActivityAttributes.ContentState
+        let hasActiveActivity = !DownloadActivity.activities.isEmpty
 
+        if hasActiveActivity, previousState == nextState {
+            return
+        }
+
+        let elapsed = Date().timeIntervalSince(lastActivityUpdateDate)
+        let shouldPresentImmediately = !hasActiveActivity
+            || previousState == nil
+            || lastActivitySnapshot?.activeTaskID != snapshot.activeTaskID
+            || previousState?.phase != nextState.phase
+            || previousState?.accentTone != nextState.accentTone
+            || previousState?.compactTrailingStyle != nextState.compactTrailingStyle
+            || previousState?.hidesTitleForPrivacy != nextState.hidesTitleForPrivacy
+            || nextState.progressPercent >= 100
+            || elapsed >= Self.liveActivityMinimumUpdateInterval
+
+        if shouldPresentImmediately {
+            scheduledActivityUpdateTask?.cancel()
+            scheduledActivityUpdateTask = nil
+            presentPendingLiveActivity()
+        } else if scheduledActivityUpdateTask == nil {
+            let delay = max(Self.liveActivityMinimumUpdateInterval - elapsed, 0.1)
+            scheduledActivityUpdateTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                self?.presentPendingLiveActivity()
+            }
+        }
+        #endif
+    }
+
+    #if canImport(ActivityKit)
+    @available(iOS 16.1, *)
+    private func presentPendingLiveActivity() {
+        scheduledActivityUpdateTask = nil
+        guard let snapshot = pendingActivitySnapshot else {
+            Task {
+                await endLiveActivityIfAvailable()
+            }
+            return
+        }
+
+        let state = makeLiveActivityContentState(from: snapshot)
+        let previousState = lastPublishedActivityStateStorage as? PicaXDownloadActivityAttributes.ContentState
+        if !DownloadActivity.activities.isEmpty, previousState == state {
+            pendingActivitySnapshot = nil
+            return
+        }
+
+        pendingActivitySnapshot = nil
+        lastActivitySnapshot = snapshot
+        lastPublishedActivityStateStorage = state
+        lastActivityUpdateDate = Date()
+
+        Task {
             if let activity = DownloadActivity.activities.first {
                 if #available(iOS 16.2, *) {
                     await activity.update(ActivityContent(state: state, staleDate: nil))
@@ -171,7 +229,11 @@ final class DownloadProgressPresentationService {
                 return
             }
 
+            guard !isRequestingActivity else { return }
             guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+
+            isRequestingActivity = true
+            defer { isRequestingActivity = false }
 
             let attributes = PicaXDownloadActivityAttributes(activityID: Self.activityID)
             if #available(iOS 16.2, *) {
@@ -188,12 +250,87 @@ final class DownloadProgressPresentationService {
                 )
             }
         }
-        #endif
     }
+
+    @available(iOS 16.1, *)
+    private func makeLiveActivityContentState(
+        from snapshot: DownloadProgressPresentationSnapshot
+    ) -> PicaXDownloadActivityAttributes.ContentState {
+        let phase: PicaXDownloadActivityAttributes.Phase = if snapshot.isQueuedOnly {
+            .queued
+        } else if snapshot.isPreparing {
+            .preparing
+        } else {
+            .downloading
+        }
+
+        return PicaXDownloadActivityAttributes.ContentState(
+            title: snapshot.title,
+            detail: snapshot.statusText,
+            progress: snapshot.progress,
+            completedUnitCount: snapshot.completedUnitCount,
+            totalUnitCount: snapshot.totalUnitCount,
+            currentPageIndex: snapshot.currentPageIndex,
+            currentPageCount: snapshot.currentPageCount,
+            activeTaskCount: snapshot.activeTaskCount,
+            queuedTaskCount: snapshot.queuedTaskCount,
+            phase: phase,
+            accentTone: resolvedAccentTone(for: snapshot.platform),
+            compactTrailingStyle: resolvedCompactTrailingStyle(),
+            hidesTitleForPrivacy: defaults.bool(forKey: DownloadSettingsKey.liveActivityHidesComicTitle)
+        )
+    }
+
+    @available(iOS 16.1, *)
+    private func resolvedCompactTrailingStyle() -> PicaXDownloadActivityAttributes.CompactTrailingStyle {
+        let rawValue = defaults.string(forKey: DownloadSettingsKey.liveActivityCompactStyle)
+            ?? DownloadSettingsKey.defaultLiveActivityCompactStyle
+        let setting = DownloadLiveActivityCompactStyle(rawValue: rawValue) ?? .percentage
+        switch setting {
+        case .percentage:
+            return .percentage
+        case .unitProgress:
+            return .unitProgress
+        case .queueCount:
+            return .queueCount
+        }
+    }
+
+    @available(iOS 16.1, *)
+    private func resolvedAccentTone(for platform: ComicPlatform) -> PicaXDownloadActivityAttributes.AccentTone {
+        let rawValue = defaults.string(forKey: DownloadSettingsKey.liveActivityAccentStyle)
+            ?? DownloadSettingsKey.defaultLiveActivityAccentStyle
+        let setting = DownloadLiveActivityAccentStyle(rawValue: rawValue) ?? .system
+        guard setting == .platform else {
+            return .system
+        }
+        switch platform {
+        case .picacg:
+            return .pink
+        case .jmComic:
+            return .orange
+        case .nhentai:
+            return .red
+        case .eHentai:
+            return .purple
+        case .hitomi:
+            return .blue
+        case .local:
+            return .indigo
+        case .copyManga:
+            return .indigo
+        case .htManga:
+            return .teal
+        }
+    }
+    #endif
 
     private func endLiveActivity() {
         #if canImport(ActivityKit)
         guard #available(iOS 16.1, *) else { return }
+        pendingActivitySnapshot = nil
+        scheduledActivityUpdateTask?.cancel()
+        scheduledActivityUpdateTask = nil
         Task {
             await endLiveActivityIfAvailable()
         }
@@ -203,16 +340,24 @@ final class DownloadProgressPresentationService {
     #if canImport(ActivityKit)
     @available(iOS 16.1, *)
     private func endLiveActivityIfAvailable() async {
+        let hidesTitle = defaults.bool(forKey: DownloadSettingsKey.liveActivityHidesComicTitle)
+        let compactStyle = resolvedCompactTrailingStyle()
         let state: PicaXDownloadActivityAttributes.ContentState
         if let snapshot = lastActivitySnapshot {
             state = PicaXDownloadActivityAttributes.ContentState(
                 title: snapshot.title,
-                detail: snapshot.statusText,
-                progress: snapshot.progress,
-                completedUnitCount: snapshot.completedUnitCount,
+                detail: "下载已完成",
+                progress: 1,
+                completedUnitCount: snapshot.totalUnitCount,
                 totalUnitCount: snapshot.totalUnitCount,
-                activeTaskCount: snapshot.activeTaskCount,
-                queuedTaskCount: snapshot.queuedTaskCount
+                currentPageIndex: snapshot.currentPageCount,
+                currentPageCount: snapshot.currentPageCount,
+                activeTaskCount: 0,
+                queuedTaskCount: 0,
+                phase: .completed,
+                accentTone: resolvedAccentTone(for: snapshot.platform),
+                compactTrailingStyle: compactStyle,
+                hidesTitleForPrivacy: hidesTitle
             )
         } else {
             state = PicaXDownloadActivityAttributes.ContentState(
@@ -222,7 +367,11 @@ final class DownloadProgressPresentationService {
                 completedUnitCount: 1,
                 totalUnitCount: 1,
                 activeTaskCount: 0,
-                queuedTaskCount: 0
+                queuedTaskCount: 0,
+                phase: .completed,
+                accentTone: .system,
+                compactTrailingStyle: compactStyle,
+                hidesTitleForPrivacy: hidesTitle
             )
         }
         for activity in DownloadActivity.activities {
@@ -234,19 +383,25 @@ final class DownloadProgressPresentationService {
             }
         }
         lastActivitySnapshot = nil
+        lastPublishedActivityStateStorage = nil
     }
     #endif
 }
 
 private struct DownloadProgressPresentationSnapshot: Equatable {
     let activeTaskID: String
+    let platform: ComicPlatform
     let title: String
     let statusText: String
     let progress: Double
     let completedUnitCount: Int
     let totalUnitCount: Int
+    let currentPageIndex: Int
+    let currentPageCount: Int
     let activeTaskCount: Int
     let queuedTaskCount: Int
+    let isPreparing: Bool
+    let isQueuedOnly: Bool
 
     init?(tasks: [ComicDownloadTask]) {
         let visibleTasks = tasks.filter { task in
@@ -256,10 +411,17 @@ private struct DownloadProgressPresentationSnapshot: Equatable {
 
         let preferredTask = visibleTasks.first(where: { $0.status == .downloading }) ?? visibleTasks[0]
         activeTaskID = preferredTask.id
+        platform = preferredTask.item.platform
         title = preferredTask.item.title
         statusText = preferredTask.statusText
+        currentPageIndex = preferredTask.currentPageIndex
+        currentPageCount = preferredTask.currentPageCount
         activeTaskCount = visibleTasks.filter { $0.status == .downloading }.count
         queuedTaskCount = visibleTasks.filter { $0.status == .queued }.count
+        isQueuedOnly = preferredTask.status == .queued
+        isPreparing = preferredTask.status == .downloading
+            && (preferredTask.needsChapterResolution
+                || (preferredTask.currentPageCount == 0 && preferredTask.completedChapterIndexes.isEmpty))
 
         let completedUnits = visibleTasks.reduce(0.0) { result, task in
             result + Double(task.completedChapterIndexes.count) + Self.currentPageProgress(for: task)
